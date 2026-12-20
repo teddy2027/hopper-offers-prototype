@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Hopper Offers · V1 replay prototype</title>
+<style>/*__STYLES__*/</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to offers</a>
+<header class="topbar">
+  <div class="brand">
+    <span class="wordmark" aria-label="Hopper">hopper</span>
+    <span class="brand-sub">Offers · V1 replay prototype</span>
+  </div>
+  <nav class="views" aria-label="Prototype views">
+    <button type="button" class="view-btn" id="view-offers" aria-current="page" data-view="offers">Offers demo</button>
+    <button type="button" class="view-btn" id="view-judge" data-view="judge">How to judge V1</button>
+  </nav>
+  <p class="replay"><span class="replay-label">Replay date</span> <time id="replay-date"></time></p>
+</header>
+
+<main id="main" tabindex="-1">
+  <section id="offers-view" aria-label="Offers demo">
+    <form class="controls" id="id-form" novalidate autocomplete="off">
+      <div class="field">
+        <label for="cid">Cardholder ID</label>
+        <div class="field-row">
+          <input id="cid" name="cid" type="text" inputmode="text" spellcheck="false" autocapitalize="characters"
+                 aria-describedby="cid-hint cid-error" placeholder="H00454">
+          <button type="submit" class="btn btn-primary">Show offers</button>
+        </div>
+        <p id="cid-hint" class="hint">Any of 4,000 IDs, H00001–H04000. Lowercase and spaces are fine.</p>
+        <p id="cid-error" class="error" role="alert"></p>
+      </div>
+      <div class="examples" role="group" aria-labelledby="examples-label">
+        <span id="examples-label" class="examples-label">Quick examples</span>
+        <div class="chips" id="chips"></div>
+      </div>
+      <button type="button" class="btn btn-ghost" id="reset">Reset</button>
+    </form>
+
+    <div class="stage" id="stage">
+      <div class="phone-col">
+        <div class="phone" id="phone" aria-label="Cardholder banking app view" role="region">
+          <div class="app-header">
+            <span class="wordmark small" aria-hidden="true">hopper</span>
+            <h1 class="app-title">Offers</h1>
+            <p class="app-sub" id="app-sub"></p>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Offer lists">
+            <button type="button" role="tab" id="tab-discover" aria-controls="panel-discover" aria-selected="true">For you</button>
+            <button type="button" role="tab" id="tab-activated" aria-controls="panel-activated" aria-selected="false" tabindex="-1">Activated <span class="count" id="activated-count">0</span></button>
+          </div>
+          <div class="app-body">
+            <div role="tabpanel" id="panel-discover" aria-labelledby="tab-discover" tabindex="-1"></div>
+            <div role="tabpanel" id="panel-activated" aria-labelledby="tab-activated" tabindex="-1" hidden></div>
+          </div>
+          <div class="toast" id="toast" hidden></div>
+        </div>
+        <p class="phone-note">Simulated in this page only. No real activations, bank calls or analytics.</p>
+      </div>
+
+      <aside class="review" id="review" aria-labelledby="review-title">
+        <div class="review-head">
+          <h2 id="review-title">Why these five?</h2>
+          <button type="button" class="btn btn-ghost btn-sm" id="review-toggle" aria-expanded="true" aria-controls="review-body">Hide</button>
+        </div>
+        <div id="review-body"></div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="judge-view" aria-labelledby="judge-title" hidden></section>
+</main>
+
+<div class="sr-only" id="announcer" aria-live="polite" aria-atomic="true"></div>
+
+<script type="application/json" id="snapshot-data">/*__SNAPSHOT__*/</script>
+<script type="application/json" id="results-data">/*__RESULTS__*/</script>
+<script>/*__RANKER__*/</script>
+<script>/*__APP__*/</script>
+</body>
+</html>

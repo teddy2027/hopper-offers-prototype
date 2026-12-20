@@ -1,4 +1,5 @@
-/* Hopper Offers prototype UI. All decisions come from HopperRanker (src/ranker.js). */
+/* Hopper Offers demo UI. Every ranking, status, funding and reward decision comes from
+ * HopperRanker (src/ranker.js) through the simulated local API below. */
 (function () {
   'use strict';
 
@@ -7,493 +8,797 @@
   var results = JSON.parse(document.getElementById('results-data').textContent);
   var engine = R.createEngine(snapshot);
 
-  var DEFAULT_ID = 'H00454';
-  var EXAMPLES = [
-    { id: 'H00454' }, { id: 'H00143' }, { id: 'H03417' }, { id: 'H00408' },
-    { id: 'H00763', tag: 'failure case' }
-  ];
-  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var MAIN = 'H02819';
+  var ACT_DELAY = 250;          // simulated network latency for activation (ms)
+  var VIEW_MS = 1000;           // demo assumption: >= 50% visible for one second
+  var PILLS = [['all', 'All'], ['activated', 'Activated'], ['grocery', 'Groceries'], ['dining', 'Dining'], ['travel', 'Travel'],
+    ['retail', 'Retail'], ['online retail', 'Online retail'], ['fuel', 'Fuel'], ['pharmacy', 'Pharmacy'], ['entertainment', 'Entertainment']];
+  var LABELS = {};
+  PILLS.forEach(function (p) { if (p[0] !== 'all' && p[0] !== 'activated') LABELS[p[0]] = p[1]; });
+  LABELS['home improvement'] = 'Home improvement'; LABELS.streaming = 'Streaming';
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var narrow = window.matchMedia && window.matchMedia('(max-width: 980px)').matches;
 
-  var sim, ui;
+  var $ = function (id) { return document.getElementById(id); };
+  var screen = $('screen');
+
+  // ---------- state ----------
+  var sim, stats, ui;
   function freshState() {
     sim = engine.newSimulation();
+    stats = { rank: 0, activate: 0, seq: 0 };
     ui = {
-      cid: DEFAULT_ID, invalid: null, tab: 'discover', view: 'offers',
-      reviewOpen: !narrow, visits: {}, busy: false, arrivals: {}
+      cid: null, token: 0, req: null, view: 'all', query: '', aQuery: '', searchOpen: false,
+      unavailable: {}, pending: {}, initial: {}, latest: {}, logged: {}, covers: {}, sheet: null,
+      ignorePop: 0, sheetHistory: false
     };
   }
   freshState();
 
-  // ---------- helpers ----------
-  var $ = function (id) { return document.getElementById(id); };
+  // ---------- simulated local API (counted) ----------
+  function later(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  var api = {
+    rank: function (cid) {
+      stats.rank++;
+      var id = ++stats.seq;
+      return later(0).then(function () { var r = engine.rank(sim, cid); r.requestId = id; return r; });
+    },
+    activate: function (cid, offerId) {
+      stats.activate++;
+      return later(ACT_DELAY).then(function () { return engine.activate(sim, cid, offerId); });
+    }
+  };
+
+  // ---------- formatting ----------
   function esc(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
+    return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
   }
-  function parseIso(iso) { var p = iso.split('-'); return { y: +p[0], m: +p[1], d: +p[2] }; }
-  function shortDate(iso) { var p = parseIso(iso); return MONTHS[p.m - 1] + ' ' + p.d; }
-  function longDate(iso) {
-    var p = parseIso(iso), wd = new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
-    return DAYS[wd] + ', ' + MONTHS[p.m - 1] + ' ' + p.d + ', ' + p.y;
+  function parts(iso) { var p = iso.split('-'); return { y: +p[0], m: +p[1], d: +p[2] }; }
+  function shortDate(iso) { var p = parts(iso); return MONTHS[p.m - 1].slice(0, 3) + ' ' + p.d; }
+  function longDate(iso) { var p = parts(iso); return MONTHS[p.m - 1] + ' ' + p.d + ', ' + p.y; }
+  function weekdayDate(iso) {
+    var p = parts(iso); return DAYS[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()] + ', ' + MONTHS[p.m - 1].slice(0, 3) + ' ' + p.d + ', ' + p.y;
   }
-  function money(c) { return R.formatDollars(c); }
-  function endsIn(days) {
-    if (days === 0) return 'Ends today';
-    if (days === 1) return 'Ends tomorrow';
-    return 'Ends in ' + days + ' days';
-  }
-  function minSpendText(o) {
-    return o.minSpendCents > 0 ? 'On a purchase of ' + money(o.minSpendCents) + '+' : 'On any purchase';
-  }
+  function money(c, dec) { return R.money(c, dec); }
+  function minLine(o) { return o.minSpendCents > 0 ? 'Spend ' + money(o.minSpendCents) + ' or more by ' + shortDate(o.end) : 'Any purchase by ' + shortDate(o.end); }
+  function shortTerms(o) { return R.rewardText(o) + (o.minSpendCents > 0 ? ' on ' + money(o.minSpendCents) : ' on any purchase'); }
+  function fullTerms(o) { return R.rewardText(o) + (o.minSpendCents > 0 ? ' on a purchase of ' + money(o.minSpendCents) + ' or more' : ' on any purchase'); }
+  function expiryFlag(days) { return days <= 0 ? 'Expires today' : days === 1 ? 'Expires tomorrow' : 'Expires in ' + days + ' days'; }
+  function daysLeft(o) { return R.dayNumber(o.end) - R.dayNumber(engine.replayDate); }
+  function catLabel(c) { return LABELS[c] || c; }
+
   var announceTimer;
   function announce(msg) {
-    var el = $('announcer');
-    el.textContent = '';
-    clearTimeout(announceTimer);
-    announceTimer = setTimeout(function () { el.textContent = msg; }, 30);
+    var el = $('announcer'); el.textContent = ''; clearTimeout(announceTimer);
+    announceTimer = setTimeout(function () { el.textContent = msg; }, 40);
   }
 
-  // ---------- icons ----------
-  var S = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
-  function svg(inner, extra) { return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" ' + S + (extra || '') + '>' + inner + '</svg>'; }
-  var CAT = {
-    'grocery': ['#e6f4ea', '#1d6b3a', '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.6 11.2a1.5 1.5 0 0 0 1.5 1.1h8.6a1.5 1.5 0 0 0 1.4-1.1L21 7H6"/>'],
-    'dining': ['#fdeee6', '#a8431b', '<path d="M7 2v20M4 2v5a3 3 0 0 0 6 0V2"/><path d="M18 22V2c-2.3 1.2-3.6 3.8-3.6 7v5H18"/>'],
-    'fuel': ['#fff4d6', '#7a5300', '<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M4 10h10"/><path d="M14 8h2a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0V8l-3-3"/>'],
-    'retail': ['#efe9fb', '#5b3aa3', '<path d="M5 8h14l-1 13H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>'],
-    'online retail': ['#e6f0fb', '#1f5596', '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>'],
-    'travel': ['#e3f5f7', '#11697a', '<path d="M21 15.5v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0v5l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/>'],
-    'entertainment': ['#fbe8f1', '#9b2463', '<path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4z"/><path d="M14 7.5v1.5M14 11v2M14 15v1.5"/>'],
-    'pharmacy': ['#e9f6f1', '#17705a', '<rect x="3" y="8.5" width="18" height="7" rx="3.5" transform="rotate(-45 12 12)"/><path d="M9.5 9.5l5 5"/>'],
-    'home improvement': ['#f2efe8', '#6a5432', '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>'],
-    'streaming': ['#ecebf8', '#433b9c', '<rect x="2.5" y="4.5" width="19" height="13" rx="2"/><path d="M10 8.5v5l4-2.5z"/><path d="M8 21h8"/>']
+  // ---------- icons and merchant marks ----------
+  var SV = 'fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"';
+  var ICON = {
+    search: '<svg viewBox="0 0 24 24" ' + SV + ' stroke-width="2.2"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
+    close: '<svg viewBox="0 0 24 24" ' + SV + ' stroke-width="2.2"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" ' + SV + ' stroke-width="2.6"><path d="M12 5v14M5 12h14"/></svg>',
+    check: '<svg viewBox="0 0 24 24" ' + SV + ' stroke-width="3"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" ' + SV + ' stroke-width="2.4" width="13" height="13"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+    back: '<svg viewBox="0 0 24 24" ' + SV + ' stroke-width="2.4" width="20" height="20"><path d="M15 5l-7 7 7 7"/></svg>'
   };
-  var CAT_NAME = {
-    'grocery': 'Grocery', 'dining': 'Dining', 'fuel': 'Fuel', 'retail': 'Retail', 'online retail': 'Online shopping',
-    'travel': 'Travel', 'entertainment': 'Entertainment', 'pharmacy': 'Pharmacy', 'home improvement': 'Home improvement', 'streaming': 'Streaming'
-  };
-  function merchantIcon(o) {
-    var c = CAT[o.category] || ['#eef1f7', '#33415c', '<circle cx="12" cy="12" r="8"/>'];
-    return '<div class="m-icon" style="background:' + c[0] + ';color:' + c[1] + '" role="img" aria-label="' + esc(CAT_NAME[o.category] || o.category) + '">' + svg(c[2]) + '</div>';
-  }
-  var ICON_INFO = svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>');
-  var ICON_PLUS = svg('<path d="M12 5v14M5 12h14"/>', ' stroke-width="2.6"');
-  var ICON_CHECK = svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', ' stroke-width="3"');
-
-  // ---------- rendering: customer ----------
-  function currentView() { return engine.recommend(sim, ui.cid); }
-
-  function offerCard(r) {
-    var o = r.offer;
-    var label = R.rewardLabel(o);
-    var arrived = ui.arrivals[o.id] ? ' arrived' : '';
-    return '<li class="offer' + arrived + '" data-offer="' + esc(o.id) + '">' +
-      merchantIcon(o) +
-      '<div class="offer-main">' +
-        '<h3 class="merchant">' + esc(o.merchant) + '</h3>' +
-        '<p class="cashback">' + esc(label) + ' <span>cash back</span></p>' +
-        '<p class="terms">' + esc(minSpendText(o)) + '<span class="sep" aria-hidden="true">·</span>' +
-          (r.endingSoon ? '<span class="tag tag-soon">' + endsIn(r.daysLeft) + '</span>' : 'Expires ' + shortDate(o.end)) + '</p>' +
-      '</div>' +
-      '<p class="reason">' + ICON_INFO + '<span class="reason-text">' + esc(r.reason) + '</span></p>' +
-      '<button type="button" class="plus" data-activate="' + esc(o.id) + '" aria-label="Activate ' + esc(label) + ' cash back at ' + esc(o.merchant) + '">' + ICON_PLUS + '</button>' +
-    '</li>';
+  var PALETTE = ['#1f4e79', '#6d2f86', '#0f6b5c', '#a8431b', '#2f3b8f', '#7b5300', '#9c1f48', '#2d6a1f', '#00607a', '#5b3b2a', '#3d4a5c', '#8a2f2f'];
+  var SUFFIX = /\s+(Express|Market|House|Place|Plus|One)$/;
+  var logoCache = {};
+  function logo(o, size) {
+    var key = o.merchantId + '|' + (size || '');
+    if (logoCache[key]) return logoCache[key];
+    var h = R.sha256Hex('mark|' + o.merchantId);
+    var n = parseInt(h.slice(0, 8), 16);
+    var color = PALETTE[n % PALETTE.length];
+    var shape = (n >>> 5) % 3;
+    var m = SUFFIX.exec(o.merchant);
+    var base = o.merchant.replace(SUFFIX, '').replace(/&/g, ' ');
+    var words = base.split(/\s+/).filter(function (w) { return /[A-Za-z]/.test(w); });
+    var mono = words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 1);
+    var bg = shape === 0 ? '<circle cx="22" cy="22" r="22" fill="' + color + '"/>'
+      : shape === 1 ? '<rect width="44" height="44" rx="11" fill="' + color + '"/>'
+        : '<path d="M22 0C38 0 44 6 44 22S38 44 22 44 0 38 0 22 6 0 22 0z" fill="' + color + '"/>';
+    var accent = m ? '<path d="M10 35h24" stroke="#fff" stroke-opacity=".55" stroke-width="2.5" stroke-linecap="round"/>' : '';
+    var svg = '<svg class="logo ' + (size || '') + '" viewBox="0 0 44 44" aria-hidden="true" focusable="false">' + bg + accent +
+      '<text x="22" y="' + (m ? 26.5 : 28.5) + '" text-anchor="middle" font-family="-apple-system,Segoe UI,Roboto,Arial,sans-serif" font-size="' + (mono.length > 1 ? 15 : 18) +
+      '" font-weight="800" fill="#fff" letter-spacing=".5">' + esc(mono.toUpperCase()) + '</text></svg>';
+    logoCache[key] = svg;
+    return svg;
   }
 
-  function activatedCard(a) {
-    var o = a.offer;
-    var label = R.rewardLabel(o);
-    return '<li class="offer" data-activated="' + esc(o.id) + '">' +
-      merchantIcon(o) +
-      '<div class="offer-main">' +
-        '<h3 class="merchant">' + esc(o.merchant) + '</h3>' +
-        '<p class="cashback">' + esc(label) + ' <span>cash back</span></p>' +
-        '<p class="terms">' + esc(minSpendText(o)) + '<span class="sep" aria-hidden="true">·</span>Expires ' + shortDate(o.end) + '</p>' +
-        '<div class="status-row"><span class="tag tag-on"><span class="check">' + ICON_CHECK + '</span>Activated</span>' +
-          (a.endingSoon ? '<span class="tag tag-soon">' + endsIn(a.daysLeft) + '</span>' : '') + '</div>' +
-        '<p class="how">Pay with your Hopper card at ' + esc(o.merchant) + ' by ' + shortDate(o.end) +
-          '. Cash back is credited after a qualifying purchase.</p>' +
-      '</div>' +
-    '</li>';
+  // ---------- overlays / coverage (impressions pause while anything covers the cards) ----------
+  function cover(name, on) {
+    if (on) ui.covers[name] = true; else delete ui.covers[name];
+    if (isCovered()) disarmAll(); else rearmVisible();
+  }
+  function isCovered() { return Object.keys(ui.covers).length > 0; }
+
+  // ---------- impressions ----------
+  var timers = new Map();
+  var io = ('IntersectionObserver' in window) ? new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      e.target._vis = e.intersectionRatio >= 0.5;
+      if (e.target._vis) arm(e.target); else disarm(e.target);
+    });
+  }, { root: screen, threshold: [0, 0.5, 1] }) : null;
+  function canExpose() { return !document.hidden && !isCovered() && ui.cid && ui.view !== 'activated' && ui.req; }
+  function arm(el) {
+    if (!canExpose() || timers.has(el)) return;
+    timers.set(el, setTimeout(function () {
+      timers.delete(el);
+      if (el.isConnected && el._vis && canExpose()) logView(el.dataset.tile, +el.dataset.pos, 'viewport');
+    }, VIEW_MS));
+  }
+  function disarm(el) { if (timers.has(el)) { clearTimeout(timers.get(el)); timers.delete(el); } }
+  function disarmAll() { timers.forEach(function (t) { clearTimeout(t); }); timers.clear(); }
+  function rearmVisible() { document.querySelectorAll('#list .tile[data-tile]').forEach(function (el) { if (el._vis) arm(el); }); }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) disarmAll(); else rearmVisible(); });
+
+  function logView(offerId, position, via) {
+    if (!ui.cid || !ui.req) return;
+    var key = ui.cid + '|' + ui.req.requestId + '|' + offerId;
+    if (ui.logged[key]) return;
+    ui.logged[key] = true;
+    engine.logImpression(sim, ui.cid, {
+      offerId: offerId, position: position, requestId: ui.req.requestId, exposedAt: new Date().toISOString(), via: via
+    });
+    renderCounters();
   }
 
-  function renderDiscover(v) {
-    var p = $('panel-discover');
-    if (ui.invalid) {
-      p.innerHTML = '<div class="empty"><div class="empty-icon">' + ICON_INFO + '</div>' +
-        '<h2>No cardholder selected</h2><p>' + esc(ui.invalid.error) + ' No other cardholder is shown in its place.</p></div>';
+  // ---------- rendering: customer view ----------
+  function isActivated(id) { return ui.cid && engine.status(sim, ui.cid, engine.offer(id)) === 'activated'; }
+
+  function renderSummary() {
+    if (!ui.cid) {
+      $('card-name').textContent = 'No card selected';
+      $('earned-amount').textContent = '—';
+      $('earned-period').textContent = '';
       return;
     }
-    var n = v.offers.length;
-    var html = '<div class="list-head"><h2 id="discover-heading" tabindex="-1">' +
-      (n ? 'Offers for you' : 'Offers for you') + '</h2>' +
-      '<button type="button" class="link-btn" id="refresh">Refresh</button></div>';
-    if (n === 0) {
-      html += '<div class="empty"><div class="empty-icon">' + ICON_CHECK.replace('stroke-width="3"', 'stroke-width="2"') + '</div>' +
-        '<h3>You’re all caught up</h3><p>There are no new offers we can fully fund for you right now. ' +
-        (v.activated.length ? 'Your activated offers are still ready to use.' : 'Check back later.') + '</p>' +
-        (v.activated.length ? '<button type="button" class="btn btn-ghost" data-goto="activated">View activated offers</button>' : '') + '</div>';
+    var card = engine.card(ui.cid), cb = engine.cashback(ui.cid);
+    $('card-name').textContent = card.label;
+    $('earned-amount').textContent = cb.complete ? money(cb.earnedCents, true) : 'Unavailable';
+    $('earned-period').textContent = shortDate(cb.from) + ' – ' + shortDate(cb.to) + ', ' + parts(cb.to).y;
+  }
+
+  function renderPills() {
+    var n = ui.cid ? engine.openActivations(sim, ui.cid).length : 0;
+    var html = PILLS.map(function (p) {
+      var label = p[0] === 'activated' ? 'Activated (' + n + ')' : p[1];
+      return '<button type="button" class="pill" data-view="' + esc(p[0]) + '" aria-pressed="' + (ui.view === p[0]) + '"' + (ui.cid ? '' : ' disabled') + '>' + esc(label) + '</button>';
+    }).join('');
+    var pills = $('pills');
+    var keep = pills.scrollLeft;
+    pills.innerHTML = html;
+    pills.scrollLeft = keep;
+    var sel = pills.querySelector('[aria-pressed="true"]');
+    if (sel) {
+      var l = sel.offsetLeft, r = l + sel.offsetWidth;
+      if (l < pills.scrollLeft + 12) pills.scrollLeft = Math.max(0, l - 18);
+      else if (r > pills.scrollLeft + pills.clientWidth - 12) pills.scrollLeft = r - pills.clientWidth + 18;
+    }
+  }
+
+  function tileHtml(r, pos) {
+    var o = r.offer, id = o.id;
+    var act = isActivated(id), pending = !!ui.pending[id], na = !!ui.unavailable[id];
+    var d = daysLeft(o);
+    var action;
+    if (act) {
+      action = '<button type="button" class="check" data-review="' + id + '" aria-label="Activated" aria-describedby="nm-' + id + '">' + ICON.check + '</button>';
+    } else if (na) {
+      action = '<span class="na">Unavailable</span>';
+    } else if (pending) {
+      action = '<button type="button" class="plus" data-activate="' + id + '" aria-busy="true" disabled aria-label="Activating ' + esc(o.merchant) + '"><span class="spinner" aria-hidden="true"></span></button>';
     } else {
-      if (n < R.MAX_OFFERS) {
-        html += '<p class="notice" id="limited"><strong>Only ' + n + ' offer' + (n === 1 ? '' : 's') + ' available right now.</strong> ' +
-          'We only show offers a merchant can fully fund, one per merchant.</p>';
+      action = '<button type="button" class="plus" data-activate="' + id + '" aria-label="Activate ' + esc(o.merchant) + '">' + ICON.plus + '</button>';
+    }
+    return '<li class="tile' + (na ? ' unavailable' : '') + '" data-tile="' + id + '" data-pos="' + pos + '">' +
+      '<button type="button" class="tile-main" data-open="' + id + '">' + logo(o) +
+        '<span class="t-name" id="nm-' + id + '">' + esc(o.merchant) + '</span>' +
+        '<span class="t-reward">' + esc(R.rewardText(o)) + '</span>' +
+        '<span class="t-terms">' + esc(minLine(o)) + '</span>' +
+        (d <= R.FLAG_DAYS ? '<span class="t-flag">' + ICON.clock + expiryFlag(d) + '</span>' : '') +
+        (na ? '<span class="t-unavail">This offer is no longer available.</span>' : '<span class="t-reason">' + esc(r.reason) + '</span>') +
+      '</button><div class="tile-action">' + action + '</div></li>';
+  }
+
+  function activatedHtml(a) {
+    var o = a.offer;
+    return '<li class="tile" data-act="' + o.id + '">' +
+      '<button type="button" class="tile-main" data-review="' + o.id + '">' + logo(o) +
+        '<span class="t-name" id="an-' + o.id + '">' + esc(o.merchant) + '</span>' +
+        '<span class="t-reward">' + esc(R.rewardText(o)) + '</span>' +
+        '<span class="t-terms">' + esc(shortTerms(o)) + '</span>' +
+        (a.endingSoon ? '<span class="t-flag">' + ICON.clock + expiryFlag(a.daysLeft) + '</span>' : '<span class="t-terms">Expires ' + shortDate(o.end) + '</span>') +
+      '</button><div class="tile-action"><span class="check" role="img" aria-label="Activated">' + ICON.check + '</span></div></li>';
+  }
+
+  function discoveryFilter() {
+    if (ui.view === 'all' && !ui.query.trim()) return null;
+    return { category: ui.view === 'all' ? null : ui.view, query: ui.query, labels: LABELS };
+  }
+
+  function renderList() {
+    var list = $('list');
+    if (io) io.disconnect();
+    disarmAll();
+    if (!ui.cid) {
+      list.innerHTML = '<div class="empty"><h2>No cardholder selected</h2><p>' + esc(ui.lookupError || 'Enter a valid cardholder ID in Reviewer tools.') + ' No other customer’s details are shown.</p></div>';
+      return;
+    }
+    if (!ui.req) { list.innerHTML = '<p class="list-note" role="status">Loading offers…</p>'; return; }
+    if (ui.view === 'activated') {
+      var all = engine.openActivations(sim, ui.cid);
+      var q = ui.aQuery.trim().toLowerCase();
+      var acts = q ? all.filter(function (a) { return (a.merchant + ' ' + a.category + ' ' + catLabel(a.category)).toLowerCase().indexOf(q) >= 0; }) : all;
+      if (!all.length) {
+        list.innerHTML = '<div class="empty"><h2>No activated offers yet</h2><p>Tap + on an offer to activate it. Then pay with your card before the offer expires.</p>' +
+          '<button type="button" class="btn btn-coral" data-explore>Explore offers</button></div>';
+      } else if (!acts.length) {
+        list.innerHTML = '<div class="empty"><h2>No activated offers match</h2><p>Try another merchant or category.</p><button type="button" class="btn btn-ghost" data-clear-filters>Clear filters</button></div>';
       } else {
-        html += '<p class="list-intro">Tap + to activate, then pay with your Hopper card. Cash back is credited after a qualifying purchase.</p>';
+        var soon = acts.filter(function (a) { return a.endingSoon; }).length;
+        list.innerHTML = '<p class="list-note">Soonest expiry first' + (soon ? ' · ' + soon + ' expire' + (soon === 1 ? 's' : '') + ' within 7 days' : '') + '</p>' +
+          '<ul class="tiles" aria-label="Activated offers">' + acts.map(activatedHtml).join('') + '</ul>';
       }
-      html += '<ul class="offer-list" aria-labelledby="discover-heading">' + v.offers.map(offerCard).join('') + '</ul>';
-    }
-    p.innerHTML = html;
-  }
-
-  function renderActivated(v) {
-    var p = $('panel-activated');
-    var list = ui.invalid ? [] : v.activated;
-    var c = $('activated-count');
-    c.textContent = String(list.length);
-    $('tab-activated').setAttribute('aria-label', 'Activated, ' + list.length + ' offer' + (list.length === 1 ? '' : 's'));
-    if (ui.invalid) { p.innerHTML = '<div class="empty"><h2>No cardholder selected</h2><p>' + esc(ui.invalid.error) + '</p></div>'; return; }
-    if (!list.length) {
-      p.innerHTML = '<div class="empty"><div class="empty-icon">' + ICON_PLUS + '</div><h2>No activated offers yet</h2>' +
-        '<p>Tap + on an offer to activate it. It will appear here with its expiry date.</p>' +
-        '<button type="button" class="btn btn-ghost" data-goto="discover">Browse offers</button></div>';
       return;
     }
-    var soon = list.filter(function (a) { return a.endingSoon; }).length;
-    p.innerHTML = '<div class="list-head"><h2 id="activated-heading" tabindex="-1">Activated offers</h2></div>' +
-      '<p class="list-intro">Soonest expiry first.' + (soon ? ' ' + soon + ' end' + (soon === 1 ? 's' : '') + ' within 7 days.' : '') + '</p>' +
-      '<ul class="offer-list activated" aria-labelledby="activated-heading">' + list.map(activatedCard).join('') + '</ul>';
-  }
-
-  function setTab(tab, focus) {
-    ui.tab = tab;
-    var d = tab === 'discover';
-    $('tab-discover').setAttribute('aria-selected', String(d));
-    $('tab-activated').setAttribute('aria-selected', String(!d));
-    $('tab-discover').tabIndex = d ? 0 : -1;
-    $('tab-activated').tabIndex = d ? -1 : 0;
-    $('panel-discover').hidden = !d;
-    $('panel-activated').hidden = d;
-    if (focus === 'tab') $(d ? 'tab-discover' : 'tab-activated').focus();
-    if (focus === 'panel') {
-      var h = $(d ? 'discover-heading' : 'activated-heading');
-      (h || $(d ? 'panel-discover' : 'panel-activated')).focus();
-    }
-  }
-
-  // ---------- rendering: reviewer panel ----------
-  function renderReview(v) {
-    var body = $('review-body');
-    body.hidden = !ui.reviewOpen;
-    $('review-toggle').textContent = ui.reviewOpen ? 'Hide' : 'Show';
-    $('review-toggle').setAttribute('aria-expanded', String(ui.reviewOpen));
-    $('stage').classList.toggle('review-collapsed', !ui.reviewOpen);
-    if (!ui.reviewOpen) return;
-    if (ui.invalid) {
-      body.innerHTML = '<p class="who">No cardholder selected. Enter a valid ID or pick a quick example.</p>';
+    var f = discoveryFilter();
+    var offers = f ? engine.select(ui.cid, ui.req.candidates, f) : ui.req.offers;
+    if (!offers.length) {
+      list.innerHTML = f
+        ? '<div class="empty"><h2>No offers match</h2><p>' + (ui.query ? 'Nothing matches “' + esc(ui.query.trim()) + '”' + (f.category ? ' in ' + esc(catLabel(f.category)) : '') + '.' : 'No ' + esc(catLabel(f.category)) + ' offers are available right now.') + '</p><button type="button" class="btn btn-ghost" data-clear-filters>Clear filters</button></div>'
+        : '<div class="empty"><h2>No new offers right now</h2><p>We only show offers a merchant can fully fund. Your activated offers are still available.</p><button type="button" class="btn btn-ghost" data-view="activated">View activated offers</button></div>';
       return;
     }
-    var g = engine.recommend(sim, ui.cid, { mode: 'generic' });
-    var ex = v.exclusions, c = v.counts;
-    var visit = (ui.visits[ui.cid] || 0) + 1;
-    var maxSpend = Math.max.apply(null, v.offers.map(function (r) { return r.categorySpendCents; }).concat([1]));
+    var note = '';
+    if (!f && offers.length < R.MAX_OFFERS) note = '<p class="notice">Only ' + offers.length + ' offer' + (offers.length === 1 ? ' is' : 's are') + ' available right now. We only show offers a merchant can fully fund.</p>';
+    if (f) note = '<p class="list-note">' + offers.length + ' match' + (offers.length === 1 ? '' : 'es') + (ui.query ? ' for “' + esc(ui.query.trim()) + '”' : '') + '</p>';
+    list.innerHTML = note + '<ul class="tiles" aria-label="' + (f ? 'Matching offers' : 'Offers for you') + '">' + offers.map(function (r, i) { return tileHtml(r, i + 1); }).join('') + '</ul>';
+    if (io) list.querySelectorAll('.tile[data-tile]').forEach(function (el) { io.observe(el); });
+  }
 
-    var rows = v.offers.map(function (r) {
-      var o = r.offer, slots = Math.floor(r.availableCents / (o.value * 100));
-      var pct = Math.round(100 * r.categorySpendCents / maxSpend);
-      return '<tr><td class="num">' + r.rank + '</td>' +
-        '<td><span class="oid">' + esc(o.id) + '</span> ' + esc(o.merchant) + '<br><span class="small-note">' + esc(CAT_NAME[o.category]) + ' · ' + esc(R.rewardLabel(o)) + ' on ' + money(o.minSpendCents) + '+</span></td>' +
-        '<td class="num">' + money(r.categorySpendCents) + '<div class="bar-mini" aria-hidden="true"><span style="width:' + pct + '%"></span></div></td>' +
-        '<td>' + (r.group === 'unseen' ? 'Unseen' : 'Seen before') + ' · pass ' + r.pass + '</td>' +
-        '<td class="num">' + slots + '</td></tr>';
-    }).join('');
+  function renderSearch() {
+    $('search-row').hidden = !ui.searchOpen;
+    $('search-btn').setAttribute('aria-expanded', String(ui.searchOpen));
+    var v = ui.view === 'activated' ? ui.aQuery : ui.query;
+    if ($('search-input').value !== v) $('search-input').value = v;
+    $('search-clear').hidden = !v;
+    $('search-input').setAttribute('aria-label', ui.view === 'activated' ? 'Search activated offers' : 'Search offers by merchant or category');
+  }
 
-    var v1Ids = v.offers.map(function (r) { return r.offer.id; });
-    var gIds = g.offers.map(function (r) { return r.offer.id; });
-    var common = v1Ids.filter(function (id) { return gIds.indexOf(id) >= 0; }).length;
-    function li(r, other) {
-      var shared = other.indexOf(r.offer.id) >= 0;
-      return '<li class="' + (shared ? 'both' : 'only') + '"><span class="oid">' + esc(r.offer.id) + '</span> ' + esc(r.offer.merchant) +
-        (shared ? '' : ' <span class="sr-only">(not in the other list)</span>') + '</li>';
+  function withFocus(fn) {
+    var a = document.activeElement, sel = null;
+    if (a && $('phone').contains(a)) {
+      var t = a.closest('[data-tile],[data-act]');
+      if (a.dataset.view) sel = '[data-view="' + a.dataset.view + '"]';
+      else if (t) sel = (t.dataset.tile ? '[data-tile="' + t.dataset.tile + '"] ' : '[data-act="' + t.dataset.act + '"] ') + (a.classList.contains('tile-main') ? '.tile-main' : '.tile-action button, .tile-main');
+      else if (a.id) sel = '#' + a.id;
     }
-
-    var reservedOffers = Object.keys(sim.reservedCents);
-    var reservedTotal = reservedOffers.reduce(function (s, k) { return s + sim.reservedCents[k]; }, 0);
-    var activationsSim = sim.log.filter(function (e) { return e.type === 'activate'; }).length;
-
-    var failure = '';
-    if (ui.cid === results.failureCase.cardholderId) {
-      var f = results.failureCase;
-      failure = '<div class="r-section callout" id="failure-callout"><strong>Known failure case.</strong> ' +
-        'No August travel spend, so V1 never surfaces ' + esc(f.offerId) + ' at ' + esc(f.merchant) + '. The generic benchmark ranks it #' + f.genericRank +
-        '. On ' + shortDate(f.purchase.date) + ' this cardholder spent ' + money(f.purchase.amountCents) + ' there, above the ' + money(f.minSpendCents) +
-        ' minimum, before the offer ended ' + shortDate(f.offerEnd) + '. ' +
-        '<button type="button" class="link-btn" data-view-link="judge">See how to judge V1</button></div>';
-    }
-
-    body.innerHTML =
-      '<p class="who">Cardholder <strong>' + esc(ui.cid) + '</strong> · visit ' + visit + ' · as of ' + esc(longDate(v.replayDate)) + '</p>' +
-      failure +
-      '<div class="r-section"><h3>Inventory for this cardholder</h3><div class="stats">' +
-        '<div class="stat"><div class="n" id="stat-live">' + c.live + '</div><div class="l">Live offers</div></div>' +
-        '<div class="stat"><div class="n" id="stat-eligible">' + c.eligible + '</div><div class="l">Eligible &amp; fundable</div></div>' +
-        '<div class="stat"><div class="n" id="stat-unseen">' + c.unseen + '</div><div class="l">Unseen</div></div>' +
-      '</div></div>' +
-      '<div class="r-section"><h3>Why live offers drop out</h3><ul class="excl" id="exclusions">' +
-        '<li><span class="k">' + ex.percent + '</span><span>Percentage offers. No verified maximum payout in the files, so none can be reserved.</span></li>' +
-        '<li><span class="k">' + ex.unfunded + '</span><span>Fixed offers whose remaining budget cannot cover one more full reward.</span></li>' +
-        '<li><span class="k">' + ex.activated + '</span><span>Already activated by this cardholder (shown under Activated).</span></li>' +
-        '<li><span class="k">' + ex.redeemed + '</span><span>Already redeemed by this cardholder.</span></li>' +
-        '<li><span class="k">' + c.seen + '</span><span>Eligible but seen before without activation. Ranked only after unseen offers run out.</span></li>' +
-      '</ul><p class="small-note">' + ex.notLive + ' catalog offers are not running on the replay date. ' + c.eligibleMerchants + ' distinct merchants remain; at most one offer each.</p></div>' +
-      '<div class="r-section"><h3>The five positions</h3>' +
-        (v.offers.length ? '<div class="table-wrap"><table><caption class="sr-only">Ranked offers with the August category spend behind each position</caption>' +
-          '<thead><tr><th class="num" scope="col">#</th><th scope="col">Offer</th><th class="num" scope="col">Aug. category spend</th><th scope="col">Exposure</th><th class="num" scope="col">Rewards left</th></tr></thead>' +
-          '<tbody>' + rows + '</tbody></table></div>' : '<p class="who">No fundable offers remain for this cardholder.</p>') +
-        '<p class="small-note">Order: unseen before seen, then this cardholder’s August spend in the offer’s category, then a fixed SHA-256 tie order. One offer per merchant; each category gets a turn before any repeats. No model, no prediction of purchase.</p>' +
-      '</div>' +
-      '<div class="r-section"><h3>Try it</h3><div class="actions">' +
-        '<button type="button" class="btn btn-primary btn-sm" id="next-visit"' + (v.offers.length ? '' : ' disabled') + '>Simulate next visit</button>' +
-        '<span class="small-note" style="margin:0">' + (v.offers.length ? 'Marks exactly these ' + v.offers.length + ' as seen and reranks. Refresh alone keeps the same order.' : 'Nothing is displayed, so there is nothing to mark as seen.') + '</span>' +
-      '</div><p class="small-note" id="session-note">Session: ' + activationsSim + ' simulated activation' + (activationsSim === 1 ? '' : 's') + ', ' + money(reservedTotal) +
-        ' reserved across all cardholders. Campaign balances are shared; Reset restores them.</p></div>' +
-      '<div class="r-section"><h3>Benchmark comparison</h3><div class="compare" id="compare">' +
-        '<div><h4>V1 (personal category spend)</h4><ol>' + v.offers.map(function (r) { return li(r, gIds); }).join('') + '</ol></div>' +
-        '<div><h4>Generic benchmark</h4><ol>' + g.offers.map(function (r) { return li(r, v1Ids); }).join('') + '</ol></div>' +
-      '</div><p class="small-note">' + common + ' of ' + Math.max(v1Ids.length, gIds.length) + ' in common; bold entries appear in only one list. The benchmark uses the same eligibility, funding, exposure, diversity and tie rules, but orders categories by total August spend across all ' +
-        engine.cardholderCount.toLocaleString('en-US') + ' cardholders. It is a benchmark, not the bank’s current ordering, which is unknown.</p></div>';
+    fn();
+    if (sel) { var el = document.querySelector(sel); if (el && el !== document.activeElement) el.focus({ preventScroll: true }); }
   }
 
-  // ---------- rendering: chrome ----------
-  function renderChips() {
-    $('chips').innerHTML = EXAMPLES.map(function (e) {
-      var pressed = !ui.invalid && ui.cid === e.id;
-      return '<button type="button" class="chip" data-cid="' + e.id + '" aria-pressed="' + pressed + '">' + e.id +
-        (e.tag ? '<span class="chip-tag">· ' + e.tag + '</span>' : '') + '</button>';
-    }).join('');
+  function renderCustomer() {
+    withFocus(function () { renderSummary(); renderPills(); renderSearch(); renderList(); });
+    renderReviewer();
   }
 
-  function renderAll() {
-    var v = ui.invalid ? null : currentView();
-    $('app-sub').textContent = ui.invalid ? 'No cardholder selected' : 'Card offers for ' + ui.cid + ' (sample cardholder)';
-    renderChips();
-    renderDiscover(v);
-    renderActivated(v);
-    renderReview(v);
-    setTab(ui.tab);
-    ui.arrivals = {};
-    return v;
+  // ---------- sheets ----------
+  function termsMore() {
+    return '<div class="terms-more">' + [['Offer details', '[Offer details to be supplied]'], ['Disclaimer', '[Disclaimer to be supplied]'], ['Third-party disclosure', '[Third-party disclosure to be supplied]']]
+      .map(function (t) { return '<details><summary>' + t[0] + '</summary><p>' + t[1] + '</p></details>'; }).join('') + '</div>';
   }
-
-  // ---------- actions ----------
-  function hideToast() { $('toast').hidden = true; $('toast').innerHTML = ''; }
-  function showToast(html, warn) {
-    var t = $('toast');
-    t.className = 'toast' + (warn ? ' warn' : '');
-    t.innerHTML = html + '<button type="button" class="toast-close" aria-label="Dismiss message">✕</button>';
-    t.hidden = false;
+  function websiteBtn(o) {
+    return o.category === 'online retail' ? '<button type="button" class="btn btn-ghost btn-block" data-website="' + o.id + '">Go to website</button>' : '';
   }
-
-  function loadCardholder(raw, opts) {
-    var res = engine.normalizeId(raw);
-    var input = $('cid');
-    hideToast();
-    if (!res.ok) {
-      ui.invalid = res;
-      input.setAttribute('aria-invalid', 'true');
-      $('cid-error').textContent = res.error;
-      renderAll();
-      return false;
-    }
-    ui.invalid = null;
-    input.removeAttribute('aria-invalid');
-    $('cid-error').textContent = '';
-    input.value = res.id;
-    var changed = ui.cid !== res.id;
-    ui.cid = res.id;
-    if (changed) ui.tab = 'discover';
-    var v = renderAll();
-    if (!(opts && opts.silent)) {
-      announce('Showing ' + v.offers.length + ' offer' + (v.offers.length === 1 ? '' : 's') + ' and ' + v.activated.length + ' activated for cardholder ' + res.id + '.');
-    }
-    return true;
-  }
-
-  function activateOffer(offerId, btn) {
-    if (ui.busy || ui.invalid) return;
-    var cid = ui.cid;
-    var card = btn.closest('.offer');
-    var list = Array.prototype.slice.call(document.querySelectorAll('#panel-discover .offer'));
-    var index = list.indexOf(card);
-    var before = currentView().offers.map(function (r) { return r.offer.id; });
-    btn.disabled = true; // duplicate-click guard; the engine also refuses a second reservation
-    var res = engine.activate(sim, cid, offerId);
-    if (!res.ok) {
-      renderAll();
-      if (res.code !== 'already_activated') {
-        showToast('<div class="toast-text"><strong>Offer no longer available</strong>' + esc(res.message) + ' Your offers were refreshed.</div>', true);
-      }
-      announce(res.message);
-      return;
-    }
-    ui.busy = true;
-    card.classList.add('leaving');
-    setTimeout(function () {
-      ui.busy = false;
-      if (ui.cid !== cid || ui.invalid) { renderAll(); return; }
-      var after = currentView().offers.map(function (r) { return r.offer.id; });
-      after.forEach(function (id) { if (before.indexOf(id) < 0) ui.arrivals[id] = true; });
-      var added = after.filter(function (id) { return before.indexOf(id) < 0; });
-      var v = renderAll();
-      var c = $('activated-count');
-      c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump');
-      var o = res.offer;
-      showToast('<div class="toast-text"><strong>Offer activated</strong>' + esc(R.rewardLabel(o)) + ' cash back at ' + esc(o.merchant) +
-        ' is reserved for you. Use your Hopper card by ' + shortDate(o.end) + '.</div><button type="button" data-goto="activated">View</button>');
-      var newcomer = added.length ? engine.offer(added[0]) : null;
-      announce('Activated ' + R.rewardLabel(o) + ' cash back at ' + o.merchant + '. Reserved and moved to Activated. ' +
-        (newcomer ? newcomer.merchant + ' was added to your offers.' : (v.offers.length ? '' : 'No more offers are available right now.')));
-      var plus = document.querySelectorAll('#panel-discover .plus');
-      if (plus.length) plus[Math.min(index, plus.length - 1)].focus();
-      else { var h = $('discover-heading'); if (h) h.focus(); }
-    }, reduceMotion ? 0 : 220);
-  }
-
-  function nextVisit() {
-    if (ui.invalid) return;
-    var shown = currentView().offers.map(function (r) { return r.offer.id; });
-    if (!shown.length) return;
-    engine.markSeen(sim, ui.cid, shown);
-    ui.visits[ui.cid] = (ui.visits[ui.cid] || 0) + 1;
-    var v = renderAll();
-    var fresh = v.offers.filter(function (r) { return shown.indexOf(r.offer.id) < 0; }).length;
-    announce('Next visit simulated. ' + shown.length + ' offers marked seen. Now showing ' + v.offers.length + ' offers, ' + fresh + ' not shown last visit.');
-    var b = $('next-visit'); if (b && !b.disabled) b.focus();
-  }
-
-  function resetAll() {
-    freshState();
-    $('cid').value = DEFAULT_ID;
-    loadCardholder(DEFAULT_ID, { silent: true });
-    setView('offers');
-    announce('Reset. Every campaign balance and cardholder state is restored. Showing ' + DEFAULT_ID + '.');
-  }
-
-  function setView(view, focus) {
-    ui.view = view;
-    $('offers-view').hidden = view !== 'offers';
-    $('judge-view').hidden = view !== 'judge';
-    $('view-offers').toggleAttribute('aria-current', view === 'offers');
-    $('view-judge').toggleAttribute('aria-current', view === 'judge');
-    if (view === 'offers') $('view-offers').setAttribute('aria-current', 'page');
-    else $('view-judge').setAttribute('aria-current', 'page');
-    if (focus) { var h = $(view === 'judge' ? 'judge-title' : 'main'); if (h) h.focus(); window.scrollTo(0, 0); }
-  }
-
-  // ---------- judge view ----------
-  function renderJudge() {
-    var r = results, f = r.failureCase;
-    var pct = function (x) { return x.toFixed(2) + '%'; };
-    var gap = (r.gapPoints > 0 ? '+' : r.gapPoints < 0 ? '−' : '') + Math.abs(r.gapPoints).toFixed(2);
-    $('judge-view').innerHTML = '<div class="judge">' +
-      '<div class="card"><h1 id="judge-title" tabindex="-1">How to judge V1</h1>' +
-        '<p class="lede">Three tests, in order of how much they can prove: a frozen historical replay, an honest failure case, and the live test that would actually decide whether V1 ships.</p></div>' +
-
-      '<section class="card" aria-labelledby="j1"><div class="step-label">1 · Historical replay</div><h2 id="j1">V1 trailed the generic benchmark</h2>' +
-        '<p>Replay at the start of ' + longDate(r.replayDate) + '. Sample: the ' + r.cohort.size + ' cardholders with no recorded offer impressions. ' +
-        'A cardholder counts once if, between ' + shortDate(r.replayDate) + ' and the earlier of offer expiry or ' + shortDate(r.outcomeWindowEnd) + ', they made a purchase at a recommended merchant that met the minimum spend.</p>' +
-        '<div class="tiles">' +
-          '<div class="tile"><div class="lbl">V1 personal ranking</div><div class="big">' + pct(r.v1.rate) + '</div><div class="sub">' + r.v1.matched + ' of ' + r.cohort.size + ' matched</div></div>' +
-          '<div class="tile"><div class="lbl">Generic benchmark</div><div class="big">' + pct(r.generic.rate) + '</div><div class="sub">' + r.generic.matched + ' of ' + r.cohort.size + ' matched</div></div>' +
-          '<div class="tile neg"><div class="lbl">Gap, V1 minus benchmark</div><div class="big">' + gap + ' pp</div><div class="sub">' + r.v1.matched + ' vs ' + r.generic.matched + ' cardholders</div></div>' +
-        '</div>' +
-        '<p><strong>What this measures:</strong> overlap between recommendations and purchases that happened anyway, in a small sample, with no offer actually shown. It cannot establish causality or incremental spend. Later purchases are used only to score, never to rank.</p>' +
-        '<p>Frozen check: all ' + r.frozenCheck.withFiveDistinctUnseenFundable.toLocaleString('en-US') + ' of ' + r.frozenCheck.cardholders.toLocaleString('en-US') +
-        ' valid IDs received five distinct, unseen, fundable recommendations at the same instant. That is a per-cardholder check; it does not reserve ' + (r.frozenCheck.cardholders * 5).toLocaleString('en-US') + ' rewards.</p>' +
-      '</section>' +
-
-      '<section class="card" aria-labelledby="j2"><div class="step-label">2 · Failure case</div><h2 id="j2">' + esc(f.cardholderId) + ': no history, no recommendation</h2>' +
-        '<p>' + esc(f.cardholderId) + ' had no August travel spend, so V1 ranks travel last and never shows ' + esc(f.offerId) + ' at ' + esc(f.merchant) + '. The generic benchmark ranked it #' + f.genericRank + '.</p>' +
-        '<dl class="kv"><dt>Offer</dt><dd>' + money(f.rewardCents) + ' back on ' + money(f.minSpendCents) + '+ at ' + esc(f.merchant) + ', ends ' + shortDate(f.offerEnd) + '</dd>' +
-        '<dt>August travel spend</dt><dd>' + money(f.augustCategorySpendCents) + '</dd>' +
-        '<dt>Later purchase</dt><dd>' + money(f.purchase.amountCents) + ' at ' + esc(f.merchant) + ' on ' + shortDate(f.purchase.date) + ', above the minimum and before expiry</dd>' +
-        '<dt>V1 top five</dt><dd class="oid">' + f.v1.join(' · ') + '</dd>' +
-        '<dt>Generic top five</dt><dd class="oid">' + f.generic.join(' · ') + '</dd></dl>' +
-        '<p style="margin-top:12px">This was a missed recommendation opportunity in replay; no offer was actually shown. One month of history cannot see infrequent categories such as travel. Next test: a longer spend history for infrequent categories.</p>' +
-        '<div class="actions" style="margin-top:12px"><button type="button" class="btn btn-primary" id="inspect-failure">Inspect ' + esc(f.cardholderId) + ' in the demo</button></div>' +
-      '</section>' +
-
-      '<section class="card" aria-labelledby="j3"><div class="step-label">3 · Live test</div><h2 id="j3">What would actually decide it</h2>' +
-        '<ul>' +
-          '<li>Randomize eligible cardholders between the current ordering and V1, with comparable funded inventory, terms and placement.</li>' +
-          '<li>Primary metric: 60-day total card spend per assigned cardholder, including cardholders who never open or use an offer.</li>' +
-          '<li>Keep a separate no-offer holdout to measure the program’s own value, not just which ranking is better.</li>' +
-          '<li>Ship only with credible lift and positive incremental bank contribution after cashback, fees and costs.</li>' +
-          '<li>Monitor merchant iROAS, cashback cost, activation and redemption rates as guardrails, not as the success metric.</li>' +
-          '<li>Require full and timely payment for every qualifying redemption: a promised reward is reserved at activation and never released early.</li>' +
+  function offerSheet(o, mode) {
+    var card = engine.card(ui.cid).label;
+    var act = isActivated(o.id);
+    var reasonRow = (ui.req && (ui.req.candidates.filter(function (c) { return c.offer.id === o.id; })[0])) ? R.reason(o, engine.spendOf(ui.cid, o.category)) : '';
+    if (act) {
+      var just = mode === 'just';
+      return '<div class="sh-status">' + '<span class="ok-dot">' + ICON.check + '</span><span id="sheet-title-status">' + (just ? 'Offer activated' : 'Activated') + '</span></div>' +
+        '<div class="sh-head">' + logo(o, 'lg') + '<h2 class="sh-name" id="sheet-title">' + esc(o.merchant) + '</h2></div>' +
+        '<p class="sh-reward">' + esc(R.rewardText(o)) + '</p>' +
+        '<ul class="facts">' +
+          '<li><span class="k">Payment card</span><span class="v">Pay with your ' + esc(card) + '</span></li>' +
+          '<li><span class="k">Expiration</span><span class="v">Expires on ' + longDate(o.end) + '</span></li>' +
+          '<li><span class="k">Cashback terms</span><span class="v">' + esc(fullTerms(o)) + '</span></li>' +
         '</ul>' +
-      '</section></div>';
+        '<div class="sh-actions">' + websiteBtn(o) +
+          '<button type="button" class="btn btn-navy btn-block" data-sheet-done>Done</button>' +
+          (ui.view !== 'activated' ? '<button type="button" class="btn btn-ghost btn-block" data-goto-activated>View activated offers</button>' : '') +
+        '</div>' + termsMore();
+    }
+    var na = !!ui.unavailable[o.id], pending = !!ui.pending[o.id];
+    return '<div class="sh-head">' + logo(o, 'lg') + '<h2 class="sh-name" id="sheet-title">' + esc(o.merchant) + '</h2></div>' +
+      '<p class="sh-reward">' + esc(R.rewardText(o)) + '</p>' +
+      '<p class="sh-terms">' + (o.minSpendCents > 0 ? 'Minimum purchase ' + money(o.minSpendCents) : 'No minimum purchase') + '</p>' +
+      '<p class="sh-terms">Expires on ' + longDate(o.end) + '</p>' +
+      (reasonRow ? '<p class="sh-terms" style="margin-top:10px;color:var(--muted)">' + esc(reasonRow) + '</p>' : '') +
+      (na ? '<p class="sh-msg" role="status">This offer is no longer available.</p>' : '') +
+      '<div class="sh-actions">' +
+        (na ? '' : '<button type="button" class="btn btn-coral btn-block" data-activate="' + o.id + '"' + (pending ? ' disabled aria-busy="true"' : '') + '>' + (pending ? 'Activating…' : 'Activate offer') + '</button>') +
+        websiteBtn(o) +
+      '</div>' + termsMore();
+  }
+  function cardSheet() {
+    var c = engine.card(ui.cid);
+    return '<h2 class="sh-h" id="sheet-title">Choose a card</h2><p class="sh-sub">Cards available for offers</p>' +
+      '<button type="button" class="choice" data-choose-card aria-current="true"><span class="card-thumb" aria-hidden="true"></span><span>' + esc(c.label) + '</span><span class="tick" aria-hidden="true">' + ICON.check + '</span><span class="sr-only">(selected)</span></button>';
+  }
+  function activitySheet() {
+    var cb = engine.cashback(ui.cid);
+    var head = '<h2 class="sh-h" id="sheet-title">Cashback activity</h2><p class="sh-sub">' + esc(engine.card(ui.cid).label) + ' · ' + shortDate(cb.from) + ' – ' + shortDate(cb.to) + ', ' + parts(cb.to).y + '</p>';
+    if (!cb.complete) return head + '<div class="empty"><h2>Activity unavailable</h2><p>We couldn’t load cashback history. This doesn’t mean you earned $0.00.</p></div>';
+    var row = function (it) {
+      var o = engine.offer(it.offerId);
+      return '<li>' + logo(o, 'sm') + '<span><strong>' + esc(it.merchant) + '</strong><br><span class="sub">Redeemed ' + shortDate(it.date) + ', ' + parts(it.date).y + '</span></span><span class="amt">' + money(it.cents, true) + '</span></li>';
+    };
+    var body = cb.items.length
+      ? '<ul class="act-list" aria-label="Recorded cashback">' + cb.items.map(row).join('') + '</ul><p class="act-total"><span>Total cashback earned</span><span>' + money(cb.earnedCents, true) + '</span></p>'
+      : '<div class="empty"><h2>$0.00 cashback earned</h2><p>No cashback was recorded for this card between ' + shortDate(cb.from) + ' and ' + shortDate(cb.to) + '. Activate an offer and pay with your card to earn cashback.</p></div>';
+    if (cb.zeroItems.length) {
+      body += '<h3 style="font-size:14px;margin-top:18px">Recorded with no cashback</h3><ul class="act-list">' + cb.zeroItems.map(row).join('') + '</ul>' +
+        '<p class="help">These purchases were recorded as redemptions with $0.00 cashback, so they are not included in cashback earned. Contact us if you think a reward is missing.</p>';
+    }
+    return head + body + '<p class="help">Dates are redemption dates recorded for the offer, not the date cashback posts to your account.</p>';
+  }
+
+  function sheetHtml() {
+    var s = ui.sheet;
+    if (s.kind === 'offer') return offerSheet(engine.offer(s.offerId), s.mode);
+    if (s.kind === 'card') return cardSheet();
+    return activitySheet();
+  }
+
+  function openSheet(spec, origin) {
+    ui.sheet = Object.assign({ origin: origin || null }, spec);
+    $('sheet-body').innerHTML = sheetHtml();
+    $('sheet-close').innerHTML = ICON.close;
+    $('sheet-layer').hidden = false;
+    $('sheet').style.transform = '';
+    cover('sheet', true);
+    if (!ui.sheetHistory) { try { history.pushState({ hopperSheet: true }, ''); ui.sheetHistory = true; } catch (e) { ui.sheetHistory = false; } }
+    $('sheet').focus();
+  }
+  function updateSheet() {
+    if (!ui.sheet) return;
+    var had = document.activeElement && $('sheet').contains(document.activeElement);
+    $('sheet-body').innerHTML = sheetHtml();
+    if (had) $('sheet').focus();
+  }
+  function closeSheet(after) {
+    if (!ui.sheet) return;
+    var s = ui.sheet;
+    ui.sheet = null;
+    $('sheet-layer').hidden = true;
+    closeSite(true);
+    cover('sheet', false);
+    if (ui.sheetHistory) { ui.sheetHistory = false; ui.ignorePop++; history.back(); }
+    if (after) { after(); return; }
+    var target = s.origin && document.querySelector(s.origin);
+    if (!target && s.offerId) target = document.querySelector('[data-tile="' + s.offerId + '"] .tile-action button, [data-act="' + s.offerId + '"] .tile-main');
+    if (target) target.focus({ preventScroll: true });
+  }
+  window.addEventListener('popstate', function () {
+    if (ui.ignorePop > 0) { ui.ignorePop--; return; }
+    if (ui.sheet) { ui.sheetHistory = false; closeSheet(); }
+  });
+
+  function openSite(o) {
+    var layer = $('site-layer');
+    layer.innerHTML = '<div class="site-bar"><button type="button" class="btn btn-ghost" data-site-back>' + ICON.back + ' Back</button>' +
+      '<span class="site-addr">Merchant website preview · offline</span></div>' +
+      '<div class="site-body">' + logo(o, 'lg') + '<h2 id="site-title">' + esc(o.merchant) + '</h2>' +
+      '<p>This is a local preview for the offline demo. No external website is opened.</p>' +
+      '<p style="margin-top:8px">A connected version would open the merchant’s approved URL after online eligibility is verified.</p></div>';
+    layer.hidden = false;
+    cover('site', true);
+    layer.querySelector('[data-site-back]').focus();
+  }
+  function closeSite(silent) {
+    var layer = $('site-layer');
+    if (layer.hidden) return;
+    layer.hidden = true; layer.innerHTML = '';
+    cover('site', false);
+    if (!silent) { var b = $('sheet').querySelector('[data-website]'); if (b) b.focus(); }
+  }
+
+  // Swipe down on the handle to dismiss.
+  (function () {
+    var startY = null;
+    var handle = $('sheet-handle'), sheet = $('sheet');
+    handle.addEventListener('pointerdown', function (e) { startY = e.clientY; handle.setPointerCapture(e.pointerId); });
+    handle.addEventListener('pointermove', function (e) { if (startY != null) sheet.style.transform = 'translateY(' + Math.max(0, e.clientY - startY) + 'px)'; });
+    function end(e) {
+      if (startY == null) return;
+      var dy = e.clientY - startY; startY = null;
+      if (dy > 80) closeSheet(); else sheet.style.transform = '';
+    }
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', function () { startY = null; sheet.style.transform = ''; });
+  })();
+
+  // ---------- customer actions ----------
+  function loadCustomer(cid, opts) {
+    closeSheet(function () {}); closeSite(true);
+    var t = ++ui.token;
+    ui.cid = cid; ui.req = null; ui.view = 'all'; ui.query = ''; ui.aQuery = ''; ui.searchOpen = false;
+    ui.unavailable = {}; ui.pending = {}; ui.lookupError = null;
+    renderCustomer();
+    return api.rank(cid).then(function (r) {
+      if (t !== ui.token) return;                       // a newer request or customer won
+      ui.req = r; ui.latest[cid] = r;
+      if (!ui.initial[cid]) ui.initial[cid] = r;
+      screen.scrollTop = 0;
+      renderCustomer();
+      if (!(opts && opts.silent)) announce('Showing ' + r.offers.length + ' offers for cardholder ' + cid + '.');
+    });
+  }
+
+  function refreshTo(view) {
+    var t = ++ui.token, cid = ui.cid;
+    ui.aQuery = '';
+    return api.rank(cid).then(function (r) {
+      if (t !== ui.token || cid !== ui.cid) return;
+      ui.req = r; ui.latest[cid] = r; ui.unavailable = {}; ui.view = view;
+      renderCustomer();
+      announce((view === 'all' ? 'Offers refreshed. ' : catLabel(view) + ' offers. ') + 'Showing ' + (view === 'all' ? r.offers.length : 'up to five') + ' offers.');
+    });
+  }
+
+  function setView(view) {
+    if (!ui.cid || !ui.req || view === ui.view) return;      // same pill: zero requests
+    if (view === 'activated') { ui.view = 'activated'; renderCustomer(); return; }
+    if (ui.view === 'activated') { refreshTo(view); return; } // leaving Activated: one fresh request
+    ui.view = view; renderCustomer();                         // local filter of the saved snapshot
+  }
+
+  function activateOffer(offerId, originSel) {
+    var cid = ui.cid;
+    if (!cid || ui.pending[offerId] || ui.unavailable[offerId] || isActivated(offerId)) return;
+    var pos = (document.querySelector('[data-tile="' + offerId + '"]') || { dataset: {} }).dataset.pos;
+    logView(offerId, pos ? +pos : null, 'interaction');
+    ui.pending[offerId] = true;
+    renderCustomer(); updateSheet();
+    api.activate(cid, offerId).then(function (res) {
+      if (cid !== ui.cid) return;   // customer switched: never render into another customer's view
+      delete ui.pending[offerId];
+      var o = engine.offer(offerId);
+      if (res.ok) {
+        renderCustomer();
+        if (ui.sheet && ui.sheet.kind === 'offer' && ui.sheet.offerId === offerId) { ui.sheet.mode = 'just'; updateSheet(); }
+        else openSheet({ kind: 'offer', offerId: offerId, mode: 'just' }, originSel || '[data-tile="' + offerId + '"] .tile-action button');
+        announce('Offer activated. ' + R.rewardText(o) + ' at ' + o.merchant + '. Pay with your ' + engine.card(cid).label + ' by ' + longDate(o.end) + '.');
+      } else {
+        ui.unavailable[offerId] = true;
+        renderCustomer(); updateSheet();
+        announce('This offer is no longer available.');
+        var t = document.querySelector('[data-tile="' + offerId + '"] .tile-main');
+        if (!ui.sheet && t) t.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  // ---------- reviewer ----------
+  function renderShortcuts() {
+    document.querySelectorAll('[data-cid]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.cid === ui.cid)); });
+    $('showing').textContent = ui.cid ? 'Showing ' + ui.cid + ' · ' + engine.card(ui.cid).label : 'No cardholder selected';
+  }
+
+  function whyText(rows, i, ex) {
+    var r = rows[i], parts2 = [];
+    var spendRank = ex.categories.filter(function (c) { return c.eligibleOffers > 0; });
+    if (r.group === 'seen') parts2.push('Viewed before, so it ranks after every unseen offer.');
+    if (r.pass > 1) parts2.push('Pass ' + r.pass + ': every available category already had a turn.');
+    else {
+      var idx = spendRank.findIndex(function (c) { return c.category === r.category; });
+      parts2.push(idx === 0 ? 'Highest spend among categories with an eligible offer.' : 'Next-highest spend with an eligible offer.');
+      var prev = i > 0 ? rows[i - 1].categorySpendCents : Infinity;
+      ex.categories.forEach(function (c) {
+        if (c.eligibleOffers === 0 && c.cents > r.categorySpendCents && c.cents < prev) {
+          parts2.push(catLabel(c.category) + ' has ' + money(c.cents, true) + ' of spend but no eligible offer.');
+        }
+      });
+    }
+    var sameCat = ui.initial[MAIN].candidates.filter(function (c) { return c.group === r.group && c.offer.category === r.category; }).length;
+    if (sameCat > 1 && r.pass === 1) parts2.push('Won the tie order among ' + sameCat + ' eligible ' + r.category + ' offers.');
+    if (i === rows.length - 1) {
+      var picked = rows.map(function (x) { return x.category; });
+      var nxt = spendRank.filter(function (c) { return picked.indexOf(c.category) < 0; })[0];
+      if (nxt) parts2.push('Next in line: ' + catLabel(nxt.category).toLowerCase() + ' at ' + money(nxt.cents, true) + '.');
+    }
+    return parts2.join(' ');
+  }
+
+  function renderWhy() {
+    var box = $('rv-why');
+    if (ui.cid !== MAIN || !ui.initial[MAIN]) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    var init = ui.initial[MAIN], ex = engine.explain(MAIN, init), rows = init.offers;
+    var openAttr = box.dataset.closed === '1' ? '' : ' open';
+    var top = rows[0] && engine.offer(rows[0].offerId);
+    var f = top && engine.funding(sim, top.id);
+    var before = f && (f.budgetCents - f.priorCommittedCents);
+    var latest = ui.latest[MAIN];
+    var refreshed = latest && latest.requestId !== init.requestId
+      ? '<div class="refreshed"><strong>Refreshed list · request ' + latest.requestId + '</strong><ol>' + latest.offers.map(function (r) { return '<li>' + esc(r.merchant) + ' <span class="oid">' + r.offerId + '</span></li>'; }).join('') + '</ol>' +
+        '<p class="rv-sub" style="margin-top:4px">The table above still explains the initial list. Viewed offers now rank after unseen ones.</p></div>' : '';
+    box.innerHTML = '<details id="why-details"' + openAttr + '><summary>Why these five?</summary>' +
+      '<p class="rv-sub">Initial list · request ' + init.requestId + ' · ' + ex.unseen + ' unseen and ' + ex.seen + ' previously viewed offers available. Unseen first; one merchant per category per pass; 30-day category spend sets the order; a fixed shuffle (SHA-256) breaks ties. Reward size does not affect rank.</p>' +
+      '<table class="why-table"><caption class="sr-only">Initial five offers for H02819</caption><thead><tr><th>#</th><th>Initial offer</th><th class="num">Spend, 30 days</th><th>Why this position</th></tr></thead><tbody>' +
+      rows.map(function (r, i) {
+        return '<tr><td>' + r.rank + '</td><td><button type="button" class="row-btn" data-highlight="' + r.offerId + '">' + esc(r.merchant) + '</button><br><span class="oid">' + r.offerId + '</span></td>' +
+          '<td class="num">' + esc(catLabel(r.category)) + '<br>' + money(r.categorySpendCents, true) + '</td><td>' + esc(whyText(rows, i, ex)) + '</td></tr>';
+      }).join('') + '</tbody></table>' +
+      (f ? '<div class="fund" aria-label="' + esc(top.merchant) + ' funding"><strong>' + esc(top.merchant) + ' funding (simulated reserved capacity)</strong>' +
+        '<div class="row"><span>Budget</span><span>' + money(f.budgetCents, true) + '</span></div>' +
+        '<div class="row"><span>Prior commitments ' + f.priorCommitments + ' × ' + money(f.rewardCents, true) + '</span><span>−' + money(f.priorCommittedCents, true) + '</span></div>' +
+        '<div class="row"><span>Before activation</span><span>' + money(before, true) + ' · ' + Math.floor(before / f.rewardCents) + ' slots</span></div>' +
+        '<div class="row"><span>Now (' + f.simulatedCommitments + ' simulated)</span><span id="fund-now">' + money(f.availableCents, true) + ' · ' + f.slots + ' slots</span></div>' +
+        '<p class="rv-sub" style="margin:6px 0 0">Reserved capacity only. Activation earns no cashback until a qualifying purchase is recorded.</p></div>' : '') +
+      refreshed + '</details>';
+  }
+
+  function exampleNote(cid) {
+    var e = results.examples[cid];
+    if (cid === MAIN) {
+      return '<span class="tag">Presenter notes · 90 s</span><ol style="margin:0;padding-left:18px;font-size:13px;display:grid;gap:3px">' +
+        '<li>Explain and view the five offers (scroll through all five).</li><li>Tap + on Atlas Sport Plus, then Done. The green check stays in place.</li>' +
+        '<li>Open Activated (2), open Atlas, close it. Earned stays $20.00.</li><li>Tap All. One refresh; Lumen Beauty leads.</li></ol>' +
+        '<p class="mini"><span class="tag">Selected historical match</span><br>Both lists included Atlas Sport Plus. A ' + money(e.purchase.amountCents, true) + ' purchase on ' + shortDate(e.purchase.date) + ' exceeded ' + money(e.minSpendCents) + '. This customer had prior offer activity and is outside the 400-person comparison.</p>';
+    }
+    if (!e) return '';
+    var names = function (ids, hl) { return '<ol>' + ids.map(function (id) { return '<li' + (id === hl ? ' class="hl"' : '') + '>' + esc(engine.offer(id).merchant) + '</li>'; }).join('') + '</ol>'; };
+    var lists = '<div class="note-lists"><div><h3>V1 (this customer)</h3>' + names(e.v1, e.offerId) + '</div><div><h3>Generic benchmark</h3>' + names(e.generic, e.offerId) + '</div></div>';
+    var overlap = '<p class="rv-sub" style="margin-top:8px">A later qualifying purchase shows purchase overlap only. It cannot show the offer caused a sale, an activation or a payout.</p>';
+    if (cid === 'H00561') {
+      return '<span class="tag">Selected historical match · Personalization</span><p class="mini">V1 puts <strong>' + esc(e.merchant) + '</strong> at #' + e.v1Rank + '. The generic list omitted it. Later, the customer spent <strong>' + money(e.purchase.amountCents, true) + '</strong> there on ' + shortDate(e.purchase.date) + ' against the ' + money(e.minSpendCents) + ' minimum.</p>' + lists + overlap;
+    }
+    if (cid === 'H01899') {
+      return '<span class="tag">Selected historical miss · Missed opportunity</span><p class="mini">V1 missed <strong>' + esc(e.merchant) + '</strong>; generic ranked it #' + e.genericRank + '. A ' + money(e.purchase.amountCents, true) + ' purchase on ' + shortDate(e.purchase.date) + ' met the ' + money(e.minSpendCents) + ' minimum. ' +
+        'Travel spend of ' + money(e.travelOutsideLookback.amountCents, true) + ' on ' + shortDate(e.travelOutsideLookback.date) + ' fell outside the 30-day lookback (' + shortDate(results.lookback[0]) + ' – ' + shortDate(results.lookback[1]) + '). ' +
+        'A 60-day check puts ' + esc(e.merchant) + ' first and displaces ' + esc(e.sixtyDayDisplaced.map(function (d) { return d.merchant; }).join(', ')) + '.</p>' +
+        '<p class="mini">Trade-off: a longer lookback recovers infrequent categories like travel but gives more weight to older behavior. Frequency within 30 days cannot recover an older transaction. No offer was shown and no reward was owed.</p>' + lists + overlap;
+    }
+    if (cid === 'H00763') {
+      return '<span class="tag">Selected historical match · Travel</span><p class="mini"><strong>' + esc(e.merchant) + '</strong> moved from #' + e.genericRank + ' in generic to #' + e.v1Rank + ' in V1. The ' + money(e.purchase.amountCents, true) + ' purchase on ' + shortDate(e.purchase.date) + ' met the ' + money(e.minSpendCents) + ' minimum before expiry on ' + shortDate(e.expires) + '.</p>' + lists + overlap;
+    }
+    return '';
+  }
+  function renderNote() {
+    var box = $('rv-note');
+    var html = ui.cid ? exampleNote(ui.cid) : '';
+    if (!html && ui.cid) html = '<p class="mini">Customer view shows the normal one-line reasons. The placement breakdown is shown only for ' + MAIN + '. See How we judge V1 for the evaluation summary.</p>';
+    box.hidden = !html; box.innerHTML = html;
+  }
+  function renderCounters() {
+    var box = $('rv-counters');
+    if (!ui.cid) { box.innerHTML = '<p class="mini">No cardholder selected.</p>'; return; }
+    var init = ui.initial[ui.cid];
+    var seen = (sim.customers[ui.cid] && sim.customers[ui.cid].seen) || {};
+    var viewed = init ? init.offers.filter(function (r) { return seen[r.offerId]; }).length : 0;
+    box.innerHTML = '<h2 class="rv-h">Reviewer counters</h2><dl class="counter-grid">' +
+      '<dt>Ranking requests</dt><dd id="c-rank">' + stats.rank + '</dd>' +
+      '<dt>Activation requests</dt><dd id="c-act">' + stats.activate + '</dd>' +
+      '<dt>First list viewed</dt><dd id="c-viewed">' + viewed + ' of ' + (init ? init.offers.length : 0) + '</dd>' +
+      '<dt>Impressions logged</dt><dd id="c-imp">' + sim.impressions.filter(function (i) { return i.cardholderId === ui.cid; }).length + '</dd>' +
+      '</dl><button type="button" class="btn btn-ghost" id="simulate-view"' + (ui.req && ui.view !== 'activated' ? '' : ' disabled') + '>Simulate viewing all five</button>' +
+      '<p class="rv-sub" style="margin-top:6px">A view is logged when half a tile is visible for one second, or on a tap (demo assumption).</p>';
+  }
+  function renderReviewer() { renderShortcuts(); renderWhy(); renderNote(); renderCounters(); }
+
+  // ---------- judge panel ----------
+  function renderJudge() {
+    var r = results, e = r.examples;
+    var pct = function (x) { return x.toFixed(2) + '%'; };
+    var c = function (x) { return money(x, true); };
+    $('judge-dialog').innerHTML =
+      '<button type="button" class="sheet-close" data-close-judge aria-label="Close How we judge V1">' + ICON.close + '</button>' +
+      '<h2 id="judge-title">How we judge V1</h2>' +
+      '<h3>Historical results</h3>' +
+      '<p class="lead">V1 matched <strong>' + r.v1.matched + ' of ' + r.cohort + '</strong> (' + pct(r.v1.rate) + ') versus <strong>' + r.generic.matched + '</strong> (' + pct(r.generic.rate) + ') for the generic benchmark. A ' + r.diffPoints.toFixed(2) + ' percentage point difference leaves the value of personalization open. The live experiment decides.</p>' +
+      '<div class="tiles2"><div class="stat"><div class="n">' + pct(r.v1.rate) + '</div><div class="l">V1 · ' + r.v1.matched + ' of ' + r.cohort + '</div></div>' +
+        '<div class="stat"><div class="n">' + pct(r.generic.rate) + '</div><div class="l">Generic benchmark · ' + r.generic.matched + ' of ' + r.cohort + '</div></div>' +
+        '<div class="stat"><div class="n">+' + r.diffPoints.toFixed(2) + ' pp</div><div class="l">V1 minus benchmark</div></div></div>' +
+      '<details><summary>How the offline check works</summary>' +
+        '<p>Both orderings ran for the same ' + r.cohort + ' cardholders with no recorded impressions in the full event file, at the start of ' + longDate(r.replayDate) + '. The generic benchmark orders categories by spend across all 4,000 cards over the identical lookback (' + shortDate(r.lookback[0]) + ' – ' + shortDate(r.lookback[1]) + '); everything else is fixed. The bank’s actual ordering is unknown.</p>' +
+        '<p>A person counts once if a single transaction at a recommended merchant met the minimum spend from ' + shortDate(r.replayDate) + ' through the earlier of expiry or ' + shortDate(r.evalEnd) + ', inclusive. This measures purchase overlap. It cannot establish that an offer caused a sale, an activation or a payout. Later purchases are never used to rank.</p>' +
+        '<table><thead><tr><th>Both lists matched</th><th>V1 alone</th><th>Generic alone</th><th>Neither</th></tr></thead><tbody><tr><td class="num">' + r.overlap.both + '</td><td class="num">' + r.overlap.v1Only + '</td><td class="num">' + r.overlap.genericOnly + '</td><td class="num">' + r.overlap.neither + '</td></tr></tbody></table>' +
+        '<p style="margin-top:8px">Coverage at the frozen snapshot: ' + r.coverage.fiveDistinctEligible.toLocaleString('en-US') + ' of ' + r.coverage.cardholders.toLocaleString('en-US') + ' IDs receive five distinct eligible merchants. Displaying lists creates no commitments.</p></details>' +
+      '<details><summary>Selected historical matches and misses</summary>' +
+        '<div class="case"><span class="tag">Match · H02819</span><p>Both lists included ' + esc(e.H02819.merchant) + '. The ' + shortDate(e.H02819.purchase.date) + ' purchase of ' + c(e.H02819.purchase.amountCents) + ' exceeded ' + money(e.H02819.minSpendCents) + '. This walkthrough customer had previous offer activity and is outside the 400-person comparison.</p></div>' +
+        '<div class="case"><span class="tag">Match · H00763</span><p>' + esc(e.H00763.merchant) + ' moved from #' + e.H00763.genericRank + ' in generic to #' + e.H00763.v1Rank + ' in V1. The ' + c(e.H00763.purchase.amountCents) + ' purchase on ' + shortDate(e.H00763.purchase.date) + ' met the ' + money(e.H00763.minSpendCents) + ' minimum before expiry on ' + shortDate(e.H00763.expires) + '.</p></div>' +
+        '<div class="case"><span class="tag">Match · H00561</span><p>V1 included ' + esc(e.H00561.merchant) + ' at #' + e.H00561.v1Rank + ' and generic missed it. The customer spent ' + c(e.H00561.purchase.amountCents) + ' on ' + shortDate(e.H00561.purchase.date) + ' against a ' + money(e.H00561.minSpendCents) + ' minimum.</p></div>' +
+        '<div class="case"><span class="tag">Miss · H01899</span><p>V1 missed ' + esc(e.H01899.merchant) + '. Generic included it #' + e.H01899.genericRank + '. A ' + c(e.H01899.purchase.amountCents) + ' purchase on ' + shortDate(e.H01899.purchase.date) + ' met the ' + money(e.H01899.minSpendCents) + ' minimum. Travel spend of ' + c(e.H01899.travelOutsideLookback.amountCents) + ' on ' + shortDate(e.H01899.travelOutsideLookback.date) + ' fell outside the lookback. A 60-day check puts ' + esc(e.H01899.merchant) + ' first and displaces ' + esc(e.H01899.sixtyDayDisplaced.map(function (d) { return d.merchant; }).join(', ')) + '. Frequency within 30 days cannot recover an older transaction. No offer was shown or reward owed.</p></div>' +
+      '</details>' +
+      '<h3>Live experiment</h3>' +
+      '<p class="lead">Question: does V1 generate additional value over today’s ordering? This is a proposed experiment; no live results exist.</p>' +
+      '<table><thead><tr><th>Group</th><th>Experience</th><th>Decision</th></tr></thead><tbody>' +
+        '<tr><td>A</td><td>No new offers</td><td>Estimate program value by comparing B or C with A.</td></tr>' +
+        '<tr><td>B</td><td>The bank’s current ordering</td><td>Live baseline for ranking. The generic offline list is only a benchmark.</td></tr>' +
+        '<tr><td>C</td><td>Personalized V1</td><td>Compare C with B to isolate the additional value of personalization.</td></tr></tbody></table>' +
+      '<details><summary>Assignment and fairness</summary><ul>' +
+        '<li>Randomly assign eligible cardholders before their first impression. Keep assignment fixed across devices.</li>' +
+        '<li>Balance prior spend and card tier. Honor existing activations in every group.</li>' +
+        '<li>Give B and C equivalent inventory, audience rules, terms, placements and funding per person.</li>' +
+        '<li>Split each campaign’s budget in proportion to group size so one arm cannot deplete the other’s funds.</li>' +
+        '<li>Hold reminders and other product changes constant.</li></ul></details>' +
+      '<h3>Rollout criteria and guardrails</h3>' +
+      '<p class="decision">“Adopt V1 if customers spend meaningfully more on the card, the bank earns more after costs and customers and merchants remain protected.”</p>' +
+      '<details><summary>How we measure it</summary><ul>' +
+        '<li><strong>North Star.</strong> Average total card spend across all merchants over 60 days per assigned cardholder, C versus B. Adjust for prior spend; include nonusers and zero spenders. Set the minimum worthwhile lift and sample size in advance. The estimate must meet that threshold with its 95% confidence interval above zero.</li>' +
+        '<li><strong>Bank contribution.</strong> Positive gain per assigned cardholder: 12.5% of the difference in cashback paid plus 1.5% of the difference in card spend, minus incremental operating and rollout costs. C minus B throughout.</li>' +
+        '<li><strong>Customer and merchant value.</strong> Protect cashback paid per assigned customer and merchant iROAS against agreed thresholds. For each offer arm, divide incremental sales at participating merchants versus A by cashback plus fees, per assigned customer. Check for disproportionate losses across segments.</li>' +
+        '<li><strong>Leading indicators.</strong> Activations and qualifying redemptions per impression over comparable windows; paid redemptions tracked separately. Engagement alone cannot establish incremental spend.</li>' +
+        '<li><strong>Hard guardrails.</strong> Zero unfunded qualifying redemptions, 100% of rewards due paid in full by the promised date, and zero cross-customer exposure. Payment timing requires bank credit data. Pause affected campaigns on funding or payout failures; immediately stop any flow showing another customer’s data.</li>' +
+        '<li><strong>Decision timing.</strong> Review assignment, exposure and funding daily. Check data quality at day 30. Decide after the 60-day window and reward settlement. Keep the current ordering if the criteria are unmet. Evaluate program expansion separately against A.</li>' +
+      '</ul></details>';
+  }
+  var judgeOrigin = null;
+  function openJudge() {
+    judgeOrigin = document.activeElement;
+    closeDrawer(true);
+    $('judge').hidden = false; cover('judge', true);
+    $('judge-dialog').scrollTop = 0;
+    $('judge-dialog').focus();
+  }
+  function closeJudge() {
+    if ($('judge').hidden) return;
+    $('judge').hidden = true; cover('judge', false);
+    var t = judgeOrigin && judgeOrigin.isConnected && judgeOrigin.offsetParent !== null ? judgeOrigin : ($('judge-btn').offsetParent ? $('judge-btn') : $('drawer-toggle'));
+    if (t) t.focus({ preventScroll: true });
+  }
+
+  // ---------- mobile drawer ----------
+  function isMobile() { return window.matchMedia('(max-width: 820px)').matches; }
+  function openDrawer() {
+    $('reviewer').classList.add('open'); $('drawer-toggle').setAttribute('aria-expanded', 'true');
+    cover('drawer', true); $('drawer-close').focus();
+  }
+  function closeDrawer(silent) {
+    if (!$('reviewer').classList.contains('open')) return;
+    $('reviewer').classList.remove('open'); $('drawer-toggle').setAttribute('aria-expanded', 'false');
+    cover('drawer', false); if (!silent) $('drawer-toggle').focus();
   }
 
   // ---------- events ----------
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('button');
-    if (!t) return;
-    if (t.dataset.activate) { activateOffer(t.dataset.activate, t); return; }
-    if (t.dataset.cid) { $('cid').value = t.dataset.cid; loadCardholder(t.dataset.cid); return; }
-    if (t.dataset.goto) { hideToast(); setTab(t.dataset.goto, 'panel'); return; }
-    if (t.dataset.view) { setView(t.dataset.view, true); return; }
-    if (t.dataset.viewLink) { setView(t.dataset.viewLink, true); return; }
-    if (t.classList.contains('toast-close')) { hideToast(); return; }
-    switch (t.id) {
-      case 'reset': resetAll(); break;
-      case 'refresh':
-        hideToast();
-        var v = renderAll();
-        announce('Refreshed. ' + v.offers.length + ' offers, same order: nothing changed since the last view.');
-        $('refresh').focus();
-        break;
-      case 'next-visit': nextVisit(); break;
-      case 'review-toggle': ui.reviewOpen = !ui.reviewOpen; renderReview(ui.invalid ? null : currentView()); $('review-toggle').focus(); break;
-      case 'tab-discover': setTab('discover'); break;
-      case 'tab-activated': hideToast(); setTab('activated'); break;
-      case 'inspect-failure':
-        $('cid').value = results.failureCase.cardholderId;
-        loadCardholder(results.failureCase.cardholderId);
-        ui.reviewOpen = true; renderReview(currentView());
-        setView('offers');
-        var callout = $('failure-callout');
-        if (callout) { callout.setAttribute('tabindex', '-1'); callout.focus(); callout.scrollIntoView({ block: 'center' }); }
-        break;
+    var b = e.target.closest('button, [data-close-judge], #backdrop');
+    if (!b) return;
+    var d = b.dataset || {};
+    if (b.id === 'backdrop') { closeSheet(); return; }
+    if (d.closeJudge !== undefined) { closeJudge(); return; }
+    if (d.activate) { activateOffer(d.activate, ui.sheet ? null : '[data-tile="' + d.activate + '"] .tile-action button'); return; }
+    if (d.open) {
+      var o = engine.offer(d.open);
+      logView(d.open, +(b.closest('[data-tile]').dataset.pos), 'interaction');
+      openSheet({ kind: 'offer', offerId: d.open, mode: isActivated(d.open) ? 'review' : 'details' }, '[data-tile="' + d.open + '"] .tile-main');
+      return;
+    }
+    if (d.review) {
+      var orig = b.classList.contains('check') ? '[data-tile="' + d.review + '"] .check' : '[data-act="' + d.review + '"] .tile-main';
+      openSheet({ kind: 'offer', offerId: d.review, mode: 'review' }, orig); return;
+    }
+    if (d.sheetDone !== undefined) { closeSheet(); return; }
+    if (d.gotoActivated !== undefined) { closeSheet(function () { setView('activated'); var p = document.querySelector('[data-view="activated"]'); if (p) p.focus(); }); return; }
+    if (d.website) { openSite(engine.offer(d.website)); return; }
+    if (d.siteBack !== undefined) { closeSite(); return; }
+    if (d.chooseCard !== undefined) { closeSheet(); return; }
+    if (d.view) { setView(d.view); return; }
+    if (d.explore !== undefined) { refreshTo('all'); return; }
+    if (d.clearFilters !== undefined) {
+      if (ui.view === 'activated') ui.aQuery = ''; else { ui.query = ''; ui.view = 'all'; }
+      renderCustomer(); return;
+    }
+    if (d.cid) { closeDrawer(true); $('cid').value = ''; clearLookupError(); loadCustomer(d.cid); return; }
+    if (d.highlight) {
+      document.querySelectorAll('.tile.highlight').forEach(function (t) { t.classList.remove('highlight'); });
+      var tile = document.querySelector('[data-tile="' + d.highlight + '"]');
+      if (tile) { tile.classList.add('highlight'); setTimeout(function () { tile.classList.remove('highlight'); }, 2500); }
+      announce(tile ? 'Highlighted ' + engine.offer(d.highlight).merchant + ' in the customer view.' : engine.offer(d.highlight).merchant + ' is not in the current list.');
+      return;
+    }
+    switch (b.id) {
+      case 'search-btn':
+        if (!ui.cid) return;
+        ui.searchOpen = true; renderSearch(); $('search-input').focus(); return;
+      case 'search-clear':
+        if (ui.view === 'activated') ui.aQuery = ''; else ui.query = '';
+        renderCustomer(); $('search-input').focus(); return;
+      case 'search-cancel':
+        ui.searchOpen = false;
+        if (ui.view === 'activated') ui.aQuery = ''; else ui.query = '';
+        renderCustomer(); $('search-btn').focus(); return;
+      case 'card-btn': if (ui.cid) openSheet({ kind: 'card' }, '#card-btn'); return;
+      case 'activity-btn': if (ui.cid) openSheet({ kind: 'activity' }, '#activity-btn'); return;
+      case 'sheet-close': closeSheet(); return;
+      case 'judge-btn': openJudge(); return;
+      case 'reset': resetDemo(); return;
+      case 'simulate-view':
+        if (ui.req) ui.req.offers.forEach(function (r) { logView(r.offerId, r.rank, 'reviewer'); });
+        announce('Logged views for the five displayed offers.');
+        return;
+      case 'drawer-toggle': openDrawer(); return;
+      case 'drawer-close': closeDrawer(); return;
     }
   });
 
-  $('id-form').addEventListener('submit', function (e) {
-    e.preventDefault();
-    loadCardholder($('cid').value);
+  $('search-input').addEventListener('input', function (e) {
+    if (ui.view === 'activated') ui.aQuery = e.target.value; else ui.query = e.target.value;
+    renderSummary(); renderPills(); renderList(); $('search-clear').hidden = !e.target.value;
   });
 
-  document.querySelector('.tabs').addEventListener('keydown', function (e) {
-    var keys = { ArrowLeft: 1, ArrowRight: 1, Home: 1, End: 1 };
-    if (!keys[e.key]) return;
+  document.addEventListener('toggle', function (e) {
+    if (e.target.id === 'why-details') $('rv-why').dataset.closed = e.target.open ? '0' : '1';
+  }, true);
+
+  function clearLookupError() { $('cid').removeAttribute('aria-invalid'); $('cid-error').textContent = ''; }
+  $('lookup').addEventListener('submit', function (e) {
     e.preventDefault();
-    var next = (e.key === 'Home') ? 'discover' : (e.key === 'End') ? 'activated' : (ui.tab === 'discover' ? 'activated' : 'discover');
-    hideToast();
-    setTab(next, 'tab');
+    var res = engine.normalizeId($('cid').value);
+    if (!res.ok) {
+      ++ui.token; closeSheet(function () {});
+      ui.cid = null; ui.req = null; ui.lookupError = res.error;
+      $('cid').setAttribute('aria-invalid', 'true'); $('cid-error').textContent = res.error;
+      renderCustomer();
+      return;
+    }
+    clearLookupError();
+    $('cid').value = res.id;
+    closeDrawer(true);
+    loadCustomer(res.id);
   });
 
+  function trap(container, e) {
+    var f = Array.prototype.filter.call(container.querySelectorAll('button, [href], input, summary, [tabindex]:not([tabindex="-1"])'), function (el) { return !el.disabled && el.offsetParent !== null; });
+    if (!f.length) return;
+    var first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === container)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && !$('toast').hidden) hideToast();
+    if (e.key === 'Escape') {
+      if (!$('site-layer').hidden) { closeSite(); e.preventDefault(); return; }
+      if (ui.sheet) { closeSheet(); e.preventDefault(); return; }
+      if (!$('judge').hidden) { closeJudge(); e.preventDefault(); return; }
+      if ($('reviewer').classList.contains('open')) { closeDrawer(); e.preventDefault(); return; }
+      if (ui.searchOpen && document.activeElement === $('search-input')) { $('search-cancel').click(); e.preventDefault(); }
+      return;
+    }
+    if (e.key === 'Tab') {
+      if (!$('site-layer').hidden) trap($('site-layer'), e);
+      else if (ui.sheet) trap($('sheet'), e);
+      else if (!$('judge').hidden) trap($('judge-dialog'), e);
+      else if ($('reviewer').classList.contains('open') && isMobile()) trap($('reviewer'), e);
+    }
   });
+
+  function resetDemo() {
+    closeSheet(function () {}); closeSite(true); closeJudge(); closeDrawer(true);
+    freshState();
+    $('cid').value = ''; clearLookupError();
+    var why = $('rv-why'); delete why.dataset.closed;
+    return loadCustomer(MAIN, { silent: true }).then(function () { announce('Demo reset. All simulated activity cleared. Showing ' + MAIN + '.'); });
+  }
 
   // ---------- boot ----------
-  $('replay-date').textContent = longDate(engine.replayDate);
+  $('replay-date').textContent = weekdayDate(engine.replayDate);
   $('replay-date').setAttribute('datetime', engine.replayDate);
-  $('cid').value = DEFAULT_ID;
+  $('search-btn').innerHTML = ICON.search;
+  $('drawer-close').innerHTML = ICON.close;
+  if (isMobile()) $('rv-why').dataset.closed = '0';
   renderJudge();
-  loadCardholder(DEFAULT_ID, { silent: true });
-  window.__hopper = { engine: engine, sim: function () { return sim; }, ui: function () { return ui; } }; // test hook (read-only use)
+  loadCustomer(MAIN, { silent: true });
+
+  // Read-only hooks for the automated tests.
+  window.__hopper = {
+    engine: engine, sim: function () { return sim; }, stats: function () { return stats; }, ui: function () { return ui; },
+    setViewMs: function (ms) { VIEW_MS = ms; }
+  };
 })();

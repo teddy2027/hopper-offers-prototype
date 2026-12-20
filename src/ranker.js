@@ -1,9 +1,9 @@
 /*
- * Hopper Offers V1 ranking engine.
- * Single source of truth for replay, eligibility, funding, affinity, exposure,
- * diversity, reasons, the generic benchmark and simulated reservations.
- * Pure and deterministic: no wall clock, no randomness, no network, no storage.
- * Works in Node (module.exports) and in the browser (window.HopperRanker).
+ * Hopper Offers V1 engine (30-day lookback).
+ * The single source of truth for replay, eligibility, status, funding, affinity,
+ * exposure, diversity, reasons, cashback history and simulated activations.
+ * Pure and deterministic: no wall clock, randomness, storage or network.
+ * Node: module.exports. Browser: window.HopperRanker.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -12,7 +12,7 @@
   'use strict';
 
   var MAX_OFFERS = 5;
-  var ENDING_SOON_DAYS = 6; // 0..6 days remaining = final seven calendar days
+  var FLAG_DAYS = 6; // today plus the next six days = final seven calendar dates
 
   // ---------- SHA-256 (synchronous, UTF-8) for the deterministic tie order ----------
   var K = [
@@ -80,336 +80,308 @@
     return hex;
   }
 
-  // ---------- Dates (ISO calendar days, UTC arithmetic, never the wall clock) ----------
-  function isoToDayNumber(iso) {
+  // ---------- Dates: ISO calendar days only ----------
+  function dayNumber(iso) {
     var p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
     if (!p) throw new Error('Invalid ISO date: ' + iso);
     return Math.round(Date.UTC(+p[1], +p[2] - 1, +p[3]) / 86400000);
   }
+  function isoFromDayNumber(n) {
+    var d = new Date(n * 86400000);
+    return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2);
+  }
 
   // ---------- Money and copy ----------
-  function formatDollars(cents) {
-    var negative = cents < 0;
-    cents = Math.abs(Math.round(cents));
+  function money(cents, alwaysDecimals) {
+    var neg = cents < 0; cents = Math.abs(Math.round(cents));
     var whole = Math.floor(cents / 100), frac = cents % 100;
     var s = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-    return (negative ? '-$' : '$') + s + (frac === 0 ? '' : '.' + (frac < 10 ? '0' : '') + frac);
+    var tail = (frac === 0 && !alwaysDecimals) ? '' : '.' + ('0' + frac).slice(-2);
+    return (neg ? '-$' : '$') + s + tail;
+  }
+  var PHRASE = { 'grocery': 'groceries', 'online retail': 'online shopping', 'pharmacy': 'pharmacy purchases' };
+  function categoryPhrase(c) { return PHRASE[c] || String(c).toLowerCase(); }
+  function rewardText(o) { return o.type === 'cashback_fixed' ? money(o.value * 100) + ' back' : o.value + '% back'; }
+
+  /** Exactly one factual reason per recommendation. */
+  function reason(o, spendCents) {
+    if (spendCents > 0) return 'You spent ' + money(spendCents, true) + ' on ' + categoryPhrase(o.category) + ' in the last 30 days.';
+    var terms = o.minSpendCents > 0 ? ' when you spend ' + money(o.minSpendCents) + ' or more' : ' on a purchase';
+    return 'Earn ' + rewardText(o) + terms + ' at ' + o.merchant + '.';
   }
 
-  var CATEGORY_PHRASE = {
-    'grocery': 'groceries',
-    'retail': 'retail shopping',
-    'online retail': 'online shopping',
-    'pharmacy': 'pharmacy purchases'
-  };
-  function categoryPhrase(category) {
-    return CATEGORY_PHRASE[category] || category;
-  }
-
-  function rewardLabel(offer) {
-    return offer.type === 'cashback_fixed' ? formatDollars(offer.value * 100) : offer.value + '%';
-  }
-
-  /** Exactly one factual reason. Spend-based when there is August history, terms-only otherwise. */
-  function reason(offer, categorySpendCents) {
-    if (categorySpendCents > 0) {
-      return 'You spent ' + formatDollars(categorySpendCents) + ' on ' + categoryPhrase(offer.category) + ' in August.';
-    }
-    var terms = offer.minSpendCents > 0
-      ? 'a single purchase of ' + formatDollars(offer.minSpendCents) + ' or more'
-      : 'a single purchase';
-    return 'Earn ' + rewardLabel(offer) + ' back on ' + terms + ' at ' + offer.merchant + '.';
-  }
+  function cardLabel(tier) { return (tier || 'Standard') + ' card'; }
 
   // ---------- Engine ----------
-  function createEngine(snapshot) {
-    var replayDay = isoToDayNumber(snapshot.replayDate);
-    var epochDay = isoToDayNumber(snapshot.epoch);
-    var cats = snapshot.categories;
+  function createEngine(snap) {
+    var replay = dayNumber(snap.replayDate);
+    var epoch = dayNumber(snap.epoch);
+    var cashFrom = dayNumber(snap.cashbackFrom);
     var catIndex = {};
-    cats.forEach(function (c, i) { catIndex[c] = i; });
-
+    snap.categories.forEach(function (c, i) { catIndex[c] = i; });
     var holderIndex = {};
-    snapshot.cardholders.forEach(function (id, i) { holderIndex[id] = i; });
-
-    var offers = snapshot.offers.map(function (o) {
-      return Object.assign({}, o, { startDay: isoToDayNumber(o.start), endDay: isoToDayNumber(o.end) });
+    snap.cardholders.forEach(function (id, i) { holderIndex[id] = i; });
+    var offers = snap.offers.map(function (o, i) {
+      return Object.assign({}, o, { index: i, startDay: dayNumber(o.start), endDay: dayNumber(o.end) });
     });
-    var offerById = {};
-    offers.forEach(function (o) { offerById[o.id] = o; });
+    var byId = {};
+    offers.forEach(function (o) { byId[o.id] = o; });
+    function abs(d) { return d >= 0 ? epoch + d : -1; }
+    function before(d) { return d >= 0 && epoch + d < replay; } // nonblank and strictly before the replay
+    function isLive(o) { return o.startDay <= replay && replay <= o.endDay; }
+    var live = offers.filter(isLive);
 
-    // An event date counts only if present and strictly before the replay instant (start of day).
-    function happened(d) { return d >= 0 && epochDay + d < replayDay; }
-    function isLive(o) { return o.startDay <= replayDay && replayDay <= o.endDay; }
-
-    // Per-cardholder history as of replay, and campaign commitments.
-    var history = {};
-    var committedCents = {}; // fixed offers: reward_value once per unique prior activation
-    Object.keys(snapshot.events).forEach(function (cid) {
-      var h = { shown: {}, activated: {}, redeemed: {} };
-      snapshot.events[cid].forEach(function (ev) {
+    var history = {}, committed = {}, priorCommitments = {};
+    Object.keys(snap.events).forEach(function (cid) {
+      var h = { shown: {}, activated: {}, redeemed: {}, rewards: [] };
+      snap.events[cid].forEach(function (ev) {
         var o = offers[ev[0]];
-        if (happened(ev[1])) h.shown[o.id] = true;
-        if (happened(ev[2])) {
-          if (!h.activated[o.id] && o.type === 'cashback_fixed') {
-            committedCents[o.id] = (committedCents[o.id] || 0) + o.value * 100;
-          }
+        if (before(ev[1])) h.shown[o.id] = true;
+        if (before(ev[2]) && !h.activated[o.id]) {
           h.activated[o.id] = true;
+          if (o.type === 'cashback_fixed') {
+            committed[o.id] = (committed[o.id] || 0) + o.value * 100;
+            priorCommitments[o.id] = (priorCommitments[o.id] || 0) + 1;
+          }
         }
-        if (happened(ev[3])) h.redeemed[o.id] = true; // excludes even when reward_paid is zero
+        if (before(ev[3])) {
+          h.redeemed[o.id] = true;
+          if (abs(ev[3]) >= cashFrom) h.rewards.push({ offer: o, date: isoFromDayNumber(abs(ev[3])), cents: ev[4] < 0 ? 0 : ev[4], recorded: ev[4] >= 0 });
+        }
       });
+      h.rewards.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.offer.id < b.offer.id ? -1 : 1); });
       history[cid] = h;
     });
-    var EMPTY_HISTORY = { shown: {}, activated: {}, redeemed: {} };
+    var NONE = { shown: {}, activated: {}, redeemed: {}, rewards: [] };
 
-    // Generic benchmark: total August category spend across every cardholder.
-    var genericSpend = cats.map(function () { return 0; });
-    snapshot.spend.forEach(function (row) { row.forEach(function (v, i) { genericSpend[i] += v; }); });
+    var genericSpend = snap.categories.map(function () { return 0; });
+    snap.spend.forEach(function (row) { row.forEach(function (v, i) { genericSpend[i] += v; }); });
 
-    var liveOffers = offers.filter(isLive);
+    function hist(cid) { return history[cid] || NONE; }
+    function spendOf(cid, category) {
+      var row = snap.spend[holderIndex[cid]];
+      return (row && row[catIndex[category]]) || 0;
+    }
+    function requireHolder(cid) { if (!(cid in holderIndex)) throw new Error('Unknown cardholder: ' + cid); }
 
     function normalizeId(raw) {
-      var cleaned = String(raw == null ? '' : raw).replace(/\s+/g, '').toUpperCase();
-      if (!cleaned) return { ok: false, input: raw, error: 'Enter a cardholder ID, for example H00454.' };
-      if (!/^H\d{5}$/.test(cleaned)) {
-        return { ok: false, input: raw, error: '“' + String(raw).trim() + '” is not a cardholder ID. IDs look like H00454.' };
-      }
-      if (!(cleaned in holderIndex)) {
-        return { ok: false, input: raw, error: cleaned + ' is not in this 4,000-cardholder sample.' };
-      }
-      return { ok: true, id: cleaned };
+      var s = String(raw == null ? '' : raw).replace(/\s+/g, '').toUpperCase();
+      if (!s) return { ok: false, error: 'Enter a cardholder ID, for example H02819.' };
+      if (!/^H\d{5}$/.test(s)) return { ok: false, error: 'That is not a cardholder ID. IDs look like H02819.' };
+      if (!(s in holderIndex)) return { ok: false, error: s + ' is not one of the 4,000 cardholders in this sample.' };
+      return { ok: true, id: s };
     }
 
-    function requireHolder(cid) {
-      if (!(cid in holderIndex)) throw new Error('Unknown cardholder: ' + cid);
-    }
-
-    function categorySpendCents(cid, category) {
-      return snapshot.spend[holderIndex[cid]][catIndex[category]] || 0;
-    }
-
-    // ---------- Simulation (in memory only) ----------
-    function newSimulation() {
-      return { reservedCents: {}, customers: {}, log: [] };
-    }
-    function customerState(sim, cid) {
-      if (!sim.customers[cid]) sim.customers[cid] = { activated: [], activatedSet: {}, seen: {} };
+    // ---------- Simulation state (in memory only) ----------
+    function newSimulation() { return { reserved: {}, customers: {}, impressions: [], activations: [] }; }
+    function cust(sim, cid) {
+      if (!sim.customers[cid]) sim.customers[cid] = { activated: {}, seen: {} };
       return sim.customers[cid];
     }
-    function peekCustomer(sim, cid) {
-      return (sim && sim.customers[cid]) || { activated: [], activatedSet: {}, seen: {} };
+    function peek(sim, cid) { return (sim && sim.customers[cid]) || { activated: {}, seen: {} }; }
+
+    function funding(sim, offerId) {
+      var o = byId[offerId];
+      var sims = (sim && sim.reserved[offerId]) || 0;
+      var avail = o.budgetCents - (committed[o.id] || 0) - sims;
+      var unit = o.value * 100;
+      return {
+        offerId: o.id, type: o.type, budgetCents: o.budgetCents, rewardCents: o.type === 'cashback_fixed' ? unit : null,
+        priorCommitments: priorCommitments[o.id] || 0, priorCommittedCents: committed[o.id] || 0,
+        simulatedCents: sims, simulatedCommitments: o.type === 'cashback_fixed' ? sims / unit : 0,
+        availableCents: avail, slots: o.type === 'cashback_fixed' ? Math.max(0, Math.floor(avail / unit)) : null,
+        fundable: o.type === 'cashback_fixed' && avail >= unit
+      };
     }
 
-    function availableCents(sim, o) {
-      return o.budgetCents - (committedCents[o.id] || 0) - ((sim && sim.reservedCents[o.id]) || 0);
-    }
-    function isFundable(sim, o) {
-      // Percentage offers have no verified maximum payout in the files: never invent a cap.
-      if (o.type !== 'cashback_fixed') return false;
-      return availableCents(sim, o) >= o.value * 100;
-    }
-
-    /** Classifies one live offer for a cardholder. Returns null when it is rankable. */
-    function exclusionFor(sim, cid, o) {
-      var h = history[cid] || EMPTY_HISTORY;
-      var c = peekCustomer(sim, cid);
+    function status(sim, cid, o) {
+      var h = hist(cid), c = peek(sim, cid);
       if (h.redeemed[o.id]) return 'redeemed';
-      if (h.activated[o.id] || c.activatedSet[o.id]) return 'activated';
+      if (h.activated[o.id] || c.activated[o.id]) return 'activated';
       if (o.type !== 'cashback_fixed') return 'percent';
-      if (!isFundable(sim, o)) return 'unfunded';
-      return null;
+      if (!funding(sim, o.id).fundable) return 'unfunded';
+      return (h.shown[o.id] || c.seen[o.id]) ? 'seen' : 'unseen';
     }
 
-    function isSeen(sim, cid, o) {
-      var h = history[cid] || EMPTY_HISTORY;
-      return !!(h.shown[o.id] || peekCustomer(sim, cid).seen[o.id]);
-    }
-
-    function orderGroup(cid, list, weightOf) {
-      return list.map(function (o) {
-        return { o: o, w: weightOf(o), tie: sha256Hex(cid + '|' + o.id) };
-      }).sort(function (a, b) {
-        if (a.w !== b.w) return b.w - a.w;
-        if (a.tie !== b.tie) return a.tie < b.tie ? -1 : 1;
-        return a.o.id < b.o.id ? -1 : a.o.id > b.o.id ? 1 : 0;
-      });
-    }
-
-    /** Diversity: one per merchant overall; one per category per pass; passes span each group. */
+    /** Diversity over pre-ordered groups. */
     function diversify(groups, limit) {
-      var picks = [], usedMerchants = {};
+      var picks = [], usedMerchant = {};
       groups.forEach(function (g) {
-        var remaining = g.items, pass = 0;
-        while (remaining.length && picks.length < limit) {
+        var rem = g.items, pass = 0;
+        while (rem.length && picks.length < limit) {
           pass++;
-          var usedCats = {}, next = [], pickedThisPass = false;
-          remaining.forEach(function (it) {
-            if (usedMerchants[it.o.merchantId]) return; // merchant already represented: drop
-            if (picks.length < limit && !usedCats[it.o.category]) {
-              usedCats[it.o.category] = true;
-              usedMerchants[it.o.merchantId] = true;
-              picks.push({ item: it, group: g.name, pass: pass });
-              pickedThisPass = true;
-            } else {
-              next.push(it);
-            }
+          var usedCat = {}, next = [], any = false;
+          rem.forEach(function (it) {
+            if (usedMerchant[it.offer.merchantId]) return;
+            if (picks.length < limit && !usedCat[it.offer.category]) {
+              usedCat[it.offer.category] = true; usedMerchant[it.offer.merchantId] = true;
+              picks.push(Object.assign({}, it, { pass: pass })); any = true;
+            } else next.push(it);
           });
-          remaining = next;
-          if (!pickedThisPass) break;
+          rem = next;
+          if (!any) break;
         }
       });
       return picks;
     }
 
-    function rankCore(sim, cid, mode) {
-      var exclusions = { notLive: offers.length - liveOffers.length, redeemed: 0, activated: 0, percent: 0, unfunded: 0 };
-      var unseen = [], seen = [];
-      liveOffers.forEach(function (o) {
-        var ex = exclusionFor(sim, cid, o);
-        if (ex) { exclusions[ex]++; return; }
-        (isSeen(sim, cid, o) ? seen : unseen).push(o);
-      });
-      var weightOf = mode === 'generic'
-        ? function (o) { return genericSpend[catIndex[o.category]]; }
-        : function (o) { return categorySpendCents(cid, o.category); };
-      var picks = diversify([
-        { name: 'unseen', items: orderGroup(cid, unseen, weightOf) },
-        { name: 'seen', items: orderGroup(cid, seen, weightOf) }
-      ], MAX_OFFERS);
-      var eligible = unseen.concat(seen);
-      var merchants = {};
-      eligible.forEach(function (o) { merchants[o.merchantId] = true; });
+    function decorate(cid, p, i) {
+      var o = p.offer, spend = spendOf(cid, o.category);
       return {
-        picks: picks,
-        counts: {
-          offers: offers.length,
-          live: liveOffers.length,
-          eligible: eligible.length,
-          unseen: unseen.length,
-          seen: seen.length,
-          eligibleMerchants: Object.keys(merchants).length
-        },
-        exclusions: exclusions
+        rank: i + 1, offerId: o.id, merchantId: o.merchantId, merchant: o.merchant, category: o.category,
+        type: o.type, value: o.value, reward: rewardText(o), minSpendCents: o.minSpendCents, expires: o.end,
+        daysLeft: o.endDay - replay, reason: reason(o, spend), categorySpendCents: spend,
+        group: p.group, pass: p.pass, offer: o
       };
     }
 
-    function daysLeft(o) { return o.endDay - replayDay; }
-
-    function activatedList(sim, cid) {
-      var h = history[cid] || EMPTY_HISTORY;
-      var c = peekCustomer(sim, cid);
-      var list = [];
-      liveOffers.forEach(function (o) {
-        if (h.redeemed[o.id]) return;
-        var prior = !!h.activated[o.id], simulated = !!c.activatedSet[o.id];
-        if (!prior && !simulated) return;
-        var d = daysLeft(o);
-        list.push({
-          offer: o, daysLeft: d, endingSoon: d >= 0 && d <= ENDING_SOON_DAYS,
-          source: prior ? 'history' : 'simulated'
-        });
-      });
-      return list.sort(function (a, b) {
-        if (a.offer.endDay !== b.offer.endDay) return a.offer.endDay - b.offer.endDay;
-        return a.offer.id < b.offer.id ? -1 : 1;
-      });
-    }
-
-    /** Ranked recommendations plus everything the reviewer panel needs. */
-    function recommend(sim, cid, options) {
+    /**
+     * One ranking request. Returns the top five plus the ordered eligible inventory
+     * (for local search and category filtering with the same rules).
+     */
+    function rank(sim, cid, options) {
       requireHolder(cid);
       var mode = (options && options.mode) || 'v1';
-      var core = rankCore(sim, cid, mode);
-      var offersOut = core.picks.map(function (p, i) {
-        var o = p.item.o;
-        var spend = categorySpendCents(cid, o.category);
-        return {
-          rank: i + 1,
-          offer: o,
-          reason: reason(o, spend),
-          categorySpendCents: spend,
-          weightCents: p.item.w,
-          group: p.group,
-          pass: p.pass,
-          daysLeft: daysLeft(o),
-          endingSoon: daysLeft(o) >= 0 && daysLeft(o) <= ENDING_SOON_DAYS,
-          availableCents: availableCents(sim, o)
-        };
+      var weight = mode === 'generic'
+        ? function (o) { return genericSpend[catIndex[o.category]]; }
+        : function (o) { return spendOf(cid, o.category); };
+      var counts = { live: live.length, percent: 0, unfunded: 0, activated: 0, redeemed: 0, unseen: 0, seen: 0 };
+      var groups = { unseen: [], seen: [] };
+      live.forEach(function (o) {
+        var s = status(sim, cid, o);
+        counts[s]++;
+        if (s === 'unseen' || s === 'seen') groups[s].push({ offer: o, group: s, weight: weight(o), tie: sha256Hex(cid + '|' + o.id) });
       });
+      function order(list) {
+        return list.sort(function (a, b) {
+          if (a.weight !== b.weight) return b.weight - a.weight;
+          if (a.tie !== b.tie) return a.tie < b.tie ? -1 : 1;
+          return a.offer.id < b.offer.id ? -1 : a.offer.id > b.offer.id ? 1 : 0;
+        });
+      }
+      var candidates = order(groups.unseen).concat(order(groups.seen));
       return {
-        cardholderId: cid,
-        mode: mode,
-        replayDate: snapshot.replayDate,
-        offers: offersOut,
-        activated: activatedList(sim, cid),
-        counts: core.counts,
-        exclusions: core.exclusions
+        cardholderId: cid, mode: mode, replayDate: snap.replayDate,
+        offers: select(cid, candidates, null),
+        candidates: candidates,
+        counts: counts
       };
     }
 
-    /** Plus button: recheck eligibility and funding, then reserve the full reward. */
+    function matches(o, f) {
+      if (!f) return true;
+      if (f.category && o.category !== f.category) return false;
+      if (f.query) {
+        var q = String(f.query).trim().toLowerCase();
+        if (q && (o.merchant + ' ' + o.category + ' ' + (f.labels && f.labels[o.category] || '')).toLowerCase().indexOf(q) < 0) return false;
+      }
+      return true;
+    }
+    /** Local filter of a saved ranking result: same ordering and diversity, no new request. */
+    function select(cid, candidates, filter) {
+      var list = candidates.filter(function (it) { return matches(it.offer, filter); });
+      var groups = [
+        { items: list.filter(function (it) { return it.group === 'unseen'; }) },
+        { items: list.filter(function (it) { return it.group === 'seen'; }) }
+      ];
+      return diversify(groups, MAX_OFFERS).map(function (p, i) { return decorate(cid, p, i); });
+    }
+
+    /** Explanation for one ranking result (category order, passes, skipped categories). */
+    function explain(cid, result) {
+      var cats = snap.categories.map(function (c) { return { category: c, cents: spendOf(cid, c) }; })
+        .sort(function (a, b) { return b.cents - a.cents || (a.category < b.category ? -1 : 1); });
+      var available = {};
+      result.candidates.forEach(function (it) { available[it.offer.category] = (available[it.offer.category] || 0) + 1; });
+      var picked = {};
+      result.offers.forEach(function (r) { picked[r.category] = true; });
+      return {
+        categories: cats.map(function (c) {
+          return { category: c.category, cents: c.cents, eligibleOffers: available[c.category] || 0, picked: !!picked[c.category] };
+        }),
+        unseen: result.counts.unseen, seen: result.counts.seen
+      };
+    }
+
+    function openActivations(sim, cid) {
+      requireHolder(cid);
+      var h = hist(cid), c = peek(sim, cid), out = [];
+      live.forEach(function (o) {
+        if (h.redeemed[o.id]) return;
+        if (!h.activated[o.id] && !c.activated[o.id]) return;
+        var d = o.endDay - replay;
+        out.push({ offerId: o.id, offer: o, merchant: o.merchant, merchantId: o.merchantId, category: o.category,
+          reward: rewardText(o), minSpendCents: o.minSpendCents, expires: o.end, daysLeft: d,
+          endingSoon: d >= 0 && d <= FLAG_DAYS, source: h.activated[o.id] ? 'history' : 'simulated' });
+      });
+      return out.sort(function (a, b) { return a.offer.endDay - b.offer.endDay || (a.offerId < b.offerId ? -1 : 1); });
+    }
+
+    /** Recorded cashback, Sep 1 through the day before replay. Activations never add to it. */
+    function cashback(cid) {
+      requireHolder(cid);
+      var h = hist(cid);
+      var paid = h.rewards.filter(function (r) { return r.cents > 0; });
+      var zero = h.rewards.filter(function (r) { return r.cents === 0; });
+      return {
+        complete: snap.dataComplete !== false,
+        from: snap.cashbackFrom, to: isoFromDayNumber(replay - 1),
+        earnedCents: paid.reduce(function (s, r) { return s + r.cents; }, 0),
+        items: paid.map(function (r) { return { offerId: r.offer.id, merchant: r.offer.merchant, merchantId: r.offer.merchantId, date: r.date, cents: r.cents }; }),
+        zeroItems: zero.map(function (r) { return { offerId: r.offer.id, merchant: r.offer.merchant, merchantId: r.offer.merchantId, date: r.date, cents: 0 }; })
+      };
+    }
+
+    function card(cid) {
+      requireHolder(cid);
+      var tier = snap.tiers[holderIndex[cid]];
+      return { tier: tier, label: cardLabel(tier) };
+    }
+
+    /** Atomic, idempotent activation keyed by cardholder and offer. Reserves the full reward once. */
     function activate(sim, cid, offerId) {
       if (!(cid in holderIndex)) return { ok: false, code: 'unknown_cardholder', message: 'Unknown cardholder.' };
-      var o = offerById[offerId];
-      if (!o) return { ok: false, code: 'unknown_offer', message: 'This offer no longer exists.' };
-      if (!isLive(o)) return { ok: false, code: 'not_live', message: 'This offer is not running on the replay date.' };
-      var ex = exclusionFor(sim, cid, o);
-      if (ex === 'activated') return { ok: false, code: 'already_activated', message: o.merchant + ' is already activated.' };
-      if (ex === 'redeemed') return { ok: false, code: 'redeemed', message: 'This offer was already redeemed.' };
-      if (ex === 'percent') return { ok: false, code: 'unfunded', message: 'This offer has no verified maximum payout, so it cannot be reserved.' };
-      if (ex === 'unfunded') return { ok: false, code: 'unfunded', message: o.merchant + ' has no funds left for this offer.' };
-      var cents = o.value * 100;
-      sim.reservedCents[o.id] = (sim.reservedCents[o.id] || 0) + cents;
-      var c = customerState(sim, cid);
-      c.activatedSet[o.id] = true;
-      c.activated.push(o.id);
-      sim.log.push({ type: 'activate', cardholderId: cid, offerId: o.id, cents: cents });
-      return {
-        ok: true, code: 'reserved', offer: o, reservedCents: cents,
-        remainingCents: availableCents(sim, o),
-        message: rewardLabel(o) + ' back at ' + o.merchant + ' is activated and reserved.'
-      };
+      var o = byId[offerId];
+      if (!o) return { ok: false, code: 'unknown_offer', message: 'This offer is no longer available.' };
+      if (!isLive(o)) return { ok: false, code: 'expired', message: 'This offer is no longer available.' };
+      var s = status(sim, cid, o);
+      if (s === 'activated') return { ok: true, code: 'already_activated', offer: o, idempotent: true };
+      if (s === 'redeemed') return { ok: false, code: 'redeemed', message: 'This offer is no longer available.' };
+      if (s === 'percent' || s === 'unfunded') return { ok: false, code: 'unavailable', message: 'This offer is no longer available.' };
+      var unit = o.value * 100;
+      sim.reserved[o.id] = (sim.reserved[o.id] || 0) + unit;
+      cust(sim, cid).activated[o.id] = true;
+      sim.activations.push({ cardholderId: cid, offerId: o.id, cents: unit });
+      return { ok: true, code: 'activated', offer: o, reservedCents: unit, funding: funding(sim, o.id) };
     }
 
-    /** Next visit: exactly the displayed offers become seen; then the caller reranks. */
-    function markSeen(sim, cid, offerIds) {
+    /** A real view: the offer becomes "seen" for the next ranking request. Reserves nothing. */
+    function logImpression(sim, cid, rec) {
       requireHolder(cid);
-      var c = customerState(sim, cid);
-      offerIds.forEach(function (id) { if (offerById[id]) c.seen[id] = true; });
-      sim.log.push({ type: 'visit', cardholderId: cid, offerIds: offerIds.slice() });
+      if (!byId[rec.offerId]) return false;
+      var c = cust(sim, cid);
+      var first = !c.seen[rec.offerId];
+      c.seen[rec.offerId] = true;
+      sim.impressions.push(Object.assign({ cardholderId: cid }, rec));
+      return first;
     }
 
     return {
-      replayDate: snapshot.replayDate,
-      categories: cats.slice(),
-      cardholderCount: snapshot.cardholders.length,
-      cardholders: snapshot.cardholders,
-      normalizeId: normalizeId,
-      newSimulation: newSimulation,
-      recommend: recommend,
-      activate: activate,
-      markSeen: markSeen,
-      availableCents: function (sim, offerId) { return availableCents(sim, offerById[offerId]); },
-      committedCents: function (offerId) { return committedCents[offerId] || 0; },
-      offer: function (id) { return offerById[id]; },
-      categorySpendCents: categorySpendCents,
+      replayDate: snap.replayDate, lookback: snap.lookback.slice(), categories: snap.categories.slice(),
+      cardholders: snap.cardholders, cardholderCount: snap.cardholders.length,
+      normalizeId: normalizeId, newSimulation: newSimulation, rank: rank, select: select, explain: explain,
+      activate: activate, logImpression: logImpression, openActivations: openActivations,
+      cashback: cashback, card: card, funding: funding, offer: function (id) { return byId[id]; },
+      spendOf: spendOf, status: status, liveOffers: function () { return live.slice(); },
       genericCategoryOrder: function () {
-        return cats.map(function (c, i) { return { category: c, cents: genericSpend[i] }; })
+        return snap.categories.map(function (c, i) { return { category: c, cents: genericSpend[i] }; })
           .sort(function (a, b) { return b.cents - a.cents; });
-      },
-      daysLeft: daysLeft
+      }
     };
   }
 
   return {
-    createEngine: createEngine,
-    reason: reason,
-    formatDollars: formatDollars,
-    categoryPhrase: categoryPhrase,
-    rewardLabel: rewardLabel,
-    sha256Hex: sha256Hex,
-    isoToDayNumber: isoToDayNumber,
-    MAX_OFFERS: MAX_OFFERS,
-    ENDING_SOON_DAYS: ENDING_SOON_DAYS
+    createEngine: createEngine, reason: reason, money: money, rewardText: rewardText, categoryPhrase: categoryPhrase,
+    cardLabel: cardLabel, sha256Hex: sha256Hex, dayNumber: dayNumber, MAX_OFFERS: MAX_OFFERS, FLAG_DAYS: FLAG_DAYS
   };
 });

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Regenerate inputs from the CSVs (if present), evaluate, build, and test.
+# One command: prepare from the CSVs in ./input, independent oracle, evaluation, single-file build, tests.
+# Usage: ./run_all.sh            (CSV folder defaults to ./input)
+#        ./run_all.sh /path/to/csvs
 set -euo pipefail
 cd "$(dirname "$0")"
-if [ -f data/transactions.csv ] || [ -f data/transactions.zip ]; then
-  python3 prepare.py data
-  python3 -I tests/oracle.py data build/oracle.json
-fi
-node evaluate.js > /dev/null
+CSV="${1:-input}"
+python3 prepare.py "$CSV"
+python3 -I tests/oracle.py "$CSV" build/oracle.json
+node evaluate.js
 python3 build.py
 node --test tests/engine.test.js
 node --test tests/ui.test.js
+echo "Open: $(pwd)/dist/hopper-offers.html"

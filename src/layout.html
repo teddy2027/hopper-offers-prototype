@@ -2,79 +2,100 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
 <meta name="referrer" content="no-referrer">
-<title>Hopper Offers · V1 replay prototype</title>
+<title>Hopper Offers · simulated demo</title>
 <style>/*__STYLES__*/</style>
 </head>
 <body>
-<a class="skip" href="#main">Skip to offers</a>
-<header class="topbar">
-  <div class="brand">
-    <span class="wordmark" aria-label="Hopper">hopper</span>
-    <span class="brand-sub">Offers · V1 replay prototype</span>
-  </div>
-  <nav class="views" aria-label="Prototype views">
-    <button type="button" class="view-btn" id="view-offers" aria-current="page" data-view="offers">Offers demo</button>
-    <button type="button" class="view-btn" id="view-judge" data-view="judge">How to judge V1</button>
-  </nav>
-  <p class="replay"><span class="replay-label">Replay date</span> <time id="replay-date"></time></p>
+<header class="presenter">
+  <p class="presenter-title"><span class="pt-name">Hopper Offers prototype</span> <span class="badge">Simulated demo</span></p>
+  <p class="replay">Replay <time id="replay-date"></time> · start of day</p>
+  <button type="button" class="drawer-toggle" id="drawer-toggle" aria-expanded="false" aria-controls="reviewer">Reviewer tools</button>
 </header>
 
-<main id="main" tabindex="-1">
-  <section id="offers-view" aria-label="Offers demo">
-    <form class="controls" id="id-form" novalidate autocomplete="off">
-      <div class="field">
-        <label for="cid">Cardholder ID</label>
-        <div class="field-row">
-          <input id="cid" name="cid" type="text" inputmode="text" spellcheck="false" autocapitalize="characters"
-                 aria-describedby="cid-hint cid-error" placeholder="H00454">
-          <button type="submit" class="btn btn-primary">Show offers</button>
+<main class="stage">
+  <section class="device" aria-label="Customer banking view">
+    <div class="phone" id="phone">
+      <div class="screen" id="screen">
+        <div class="appbar"><span class="wordmark" aria-hidden="true">hopper</span><span class="sr-only">Hopper</span></div>
+        <div class="offers-head">
+          <h1 id="offers-title">Offers</h1>
+          <button type="button" class="icon-btn" id="search-btn" aria-label="Search offers" aria-expanded="false" aria-controls="search-row"></button>
         </div>
-        <p id="cid-hint" class="hint">Any of 4,000 IDs, H00001–H04000. Lowercase and spaces are fine.</p>
-        <p id="cid-error" class="error" role="alert"></p>
-      </div>
-      <div class="examples" role="group" aria-labelledby="examples-label">
-        <span id="examples-label" class="examples-label">Quick examples</span>
-        <div class="chips" id="chips"></div>
-      </div>
-      <button type="button" class="btn btn-ghost" id="reset">Reset</button>
-    </form>
-
-    <div class="stage" id="stage">
-      <div class="phone-col">
-        <div class="phone" id="phone" aria-label="Cardholder banking app view" role="region">
-          <div class="app-header">
-            <span class="wordmark small" aria-hidden="true">hopper</span>
-            <h1 class="app-title">Offers</h1>
-            <p class="app-sub" id="app-sub"></p>
+        <div class="search-row" id="search-row" hidden>
+          <div class="search-field">
+            <input type="search" id="search-input" aria-label="Search offers by merchant or category" placeholder="Search merchants or categories" autocomplete="off" spellcheck="false">
+            <button type="button" class="search-clear" id="search-clear" aria-label="Clear search" hidden>×</button>
           </div>
-          <div class="tabs" role="tablist" aria-label="Offer lists">
-            <button type="button" role="tab" id="tab-discover" aria-controls="panel-discover" aria-selected="true">For you</button>
-            <button type="button" role="tab" id="tab-activated" aria-controls="panel-activated" aria-selected="false" tabindex="-1">Activated <span class="count" id="activated-count">0</span></button>
-          </div>
-          <div class="app-body">
-            <div role="tabpanel" id="panel-discover" aria-labelledby="tab-discover" tabindex="-1"></div>
-            <div role="tabpanel" id="panel-activated" aria-labelledby="tab-activated" tabindex="-1" hidden></div>
-          </div>
-          <div class="toast" id="toast" hidden></div>
+          <button type="button" class="text-btn" id="search-cancel">Cancel</button>
         </div>
-        <p class="phone-note">Simulated in this page only. No real activations, bank calls or analytics.</p>
-      </div>
-
-      <aside class="review" id="review" aria-labelledby="review-title">
-        <div class="review-head">
-          <h2 id="review-title">Why these five?</h2>
-          <button type="button" class="btn btn-ghost btn-sm" id="review-toggle" aria-expanded="true" aria-controls="review-body">Hide</button>
+        <section class="card-summary" aria-label="Card and cashback">
+          <div class="card-row">
+            <span class="card-thumb" aria-hidden="true"></span>
+            <button type="button" class="card-select" id="card-btn" aria-haspopup="dialog"><span id="card-name"></span><span class="chev" aria-hidden="true"></span></button>
+          </div>
+          <div class="earned-row">
+            <p class="earned"><span class="earned-amount" id="earned-amount"></span> <span class="earned-label">cashback earned</span></p>
+            <button type="button" class="text-btn" id="activity-btn">View activity</button>
+          </div>
+          <p class="period" id="earned-period"></p>
+        </section>
+        <div class="pills-wrap">
+          <div class="pills" id="pills" role="group" aria-label="Filter offers"></div>
         </div>
-        <div id="review-body"></div>
-      </aside>
+        <div class="list" id="list" aria-live="off"></div>
+      </div>
+      <div class="sheet-layer" id="sheet-layer" hidden>
+        <div class="backdrop" id="backdrop"></div>
+        <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1">
+          <div class="handle" id="sheet-handle" aria-hidden="true"><span></span></div>
+          <button type="button" class="sheet-close" id="sheet-close" aria-label="Close"></button>
+          <div class="sheet-body" id="sheet-body"></div>
+        </div>
+      </div>
+      <div class="site-layer" id="site-layer" role="dialog" aria-modal="true" aria-labelledby="site-title" hidden></div>
     </div>
   </section>
 
-  <section id="judge-view" aria-labelledby="judge-title" hidden></section>
+  <aside class="reviewer" id="reviewer" aria-label="Reviewer tools">
+    <div class="drawer-head"><h2>Reviewer tools</h2><button type="button" class="sheet-close" id="drawer-close" aria-label="Close reviewer tools"></button></div>
+    <section class="rv-block rv-walk" aria-labelledby="rv-walk-title">
+      <h2 id="rv-walk-title" class="rv-h">Interview walkthrough</h2>
+      <button type="button" class="walk-main" data-cid="H02819" aria-pressed="false">Main walkthrough · H02819</button>
+      <div class="walk-small">
+        <button type="button" class="walk-sm" data-cid="H00561" aria-pressed="false">Personalization · H00561</button>
+        <button type="button" class="walk-sm" data-cid="H01899" aria-pressed="false">Missed opportunity · H01899</button>
+      </div>
+      <details class="more">
+        <summary>More examples</summary>
+        <button type="button" class="walk-sm" data-cid="H00763" aria-pressed="false">H00763 · Travel</button>
+      </details>
+      <p class="showing" id="showing" aria-live="polite"></p>
+    </section>
+    <form class="rv-block lookup" id="lookup" novalidate autocomplete="off">
+      <label for="cid">Try any cardholder ID</label>
+      <div class="lookup-row">
+        <input id="cid" type="text" spellcheck="false" autocapitalize="characters" aria-describedby="cid-error" placeholder="e.g. H01234">
+        <button type="submit" class="btn">Show</button>
+      </div>
+      <p class="error" id="cid-error" role="alert"></p>
+    </form>
+    <div class="rv-block rv-actions">
+      <button type="button" class="btn btn-navy" id="judge-btn" aria-haspopup="dialog">How we judge V1</button>
+      <button type="button" class="btn btn-ghost" id="reset">Reset demo</button>
+    </div>
+    <section class="rv-block rv-why" id="rv-why" hidden></section>
+    <section class="rv-block rv-note" id="rv-note" hidden></section>
+    <section class="rv-block rv-counters" id="rv-counters" aria-label="Demo counters"></section>
+  </aside>
 </main>
+
+<div class="judge-layer" id="judge" hidden>
+  <div class="backdrop" data-close-judge></div>
+  <div class="judge" role="dialog" aria-modal="true" aria-labelledby="judge-title" tabindex="-1" id="judge-dialog"></div>
+</div>
 
 <div class="sr-only" id="announcer" aria-live="polite" aria-atomic="true"></div>
 

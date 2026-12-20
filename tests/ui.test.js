@@ -1,6 +1,6 @@
 'use strict';
-// Browser tests against the built single file, opened directly from disk with every
-// non-file request blocked. Run: node --test tests/ui.test.js (after build.py).
+// Browser tests on the built single file, opened from disk with every non-file request blocked.
+// Run after build.py: node --test tests/ui.test.js   (needs the `playwright` package and Chromium)
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
@@ -8,6 +8,8 @@ const { chromium } = require('playwright');
 
 const FILE = 'file://' + path.join(__dirname, '..', 'dist', 'hopper-offers.html');
 const SHOTS = process.env.SHOTS_DIR || null;
+const FIRST = ['F1108', 'F1161', 'F1016', 'F1033', 'F1134'];
+const NEXT = ['F1092', 'F1153', 'F1008', 'F1060', 'F1144'];
 let browser;
 test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser.close(); });
@@ -16,245 +18,380 @@ async function open(opts = {}) {
   const ctx = await browser.newContext(Object.assign({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' }, opts));
   const page = await ctx.newPage();
   const external = [], errors = [];
-  await ctx.route('**/*', route => {
-    if (route.request().url().startsWith('file:')) return route.continue();
-    external.push(route.request().url()); return route.abort();
-  });
+  await ctx.route('**/*', r => { if (r.request().url().startsWith('file:')) return r.continue(); external.push(r.request().url()); return r.abort(); });
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(FILE);
-  await page.waitForSelector('#panel-discover .offer');
+  await page.waitForSelector('#list .tile[data-tile]');
   return { ctx, page, external, errors };
 }
-const cardIds = page => page.$$eval('#panel-discover .offer', els => els.map(e => e.dataset.offer));
-const engineIds = (page, cid) => page.evaluate(c => window.__hopper.engine.recommend(window.__hopper.sim(), c).offers.map(r => r.offer.id), cid);
-const announced = page => page.waitForFunction(() => document.getElementById('announcer').textContent.length > 0).then(() => page.textContent('#announcer'));
-
-test('opens on H00454 offline with replay date, labeled input, examples and reset', async () => {
-  const { ctx, page, external, errors } = await open();
-  assert.deepEqual(await cardIds(page), ['F1045', 'F1010', 'F1153', 'F1150', 'F1121']);
-  assert.equal(await page.textContent('#replay-date'), 'Thu, Oct 15, 2026');
-  assert.equal(await page.inputValue('#cid'), 'H00454');
-  assert.equal(await page.getAttribute('label[for="cid"]', 'for'), 'cid');
-  assert.equal(await page.locator('#chips .chip').count(), 5);
-  assert.ok(await page.isVisible('#reset'));
-  assert.deepEqual(external, [], 'no network requests');
-  assert.deepEqual(errors, []);
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'desktop.png'), fullPage: true });
-  await ctx.close();
-});
-
-test('cards show merchant, cashback, minimum, expiry and the engine reason; no IDs or analytics', async () => {
-  const { ctx, page } = await open();
-  const reasons = await page.evaluate(() => window.__hopper.engine.recommend(window.__hopper.sim(), 'H00454').offers.map(r => r.reason));
-  const cards = await page.$$eval('#panel-discover .offer', els => els.map(e => ({
-    text: e.innerText, reason: e.querySelector('.reason-text').textContent, reasons: e.querySelectorAll('.reason').length,
-    label: e.querySelector('.plus').getAttribute('aria-label') })));
-  assert.deepEqual(cards.map(c => c.reason), reasons);
-  assert.equal(cards[0].reason, 'You spent $934.51 on dining in August.');
-  for (const c of cards) {
-    assert.equal(c.reasons, 1);
-    assert.match(c.text, /cash back/);
-    assert.match(c.text, /On a purchase of \$\d+\+|On any purchase/);
-    assert.match(c.text, /Expires [A-Z][a-z]{2} \d+|Ends (today|tomorrow|in \d days)/);
-    assert.doesNotMatch(c.text, /\bF1\d{3}\b|\bH\d{5}\b|\bM\d{3}\b|reserv|budget|pass \d|unseen|incremental|you will|you'll/i);
-    assert.match(c.label, /^Activate \$\d+ cash back at .+/);
+const tiles = p => p.$$eval('#list .tile[data-tile]', els => els.map(e => e.dataset.tile));
+const acts = p => p.$$eval('#list .tile[data-act]', els => els.map(e => e.dataset.act));
+const stats = p => p.evaluate(() => Object.assign({}, window.__hopper.stats()));
+const sheetOpen = p => p.waitForSelector('#sheet-layer:not([hidden])');
+const sheetClosed = p => p.waitForSelector('#sheet-layer', { state: 'hidden' });
+async function waitRank(p, n) { await p.waitForFunction(k => { const h = window.__hopper, st = h.stats(), r = h.ui().req; return st.rank === k && r && r.requestId === st.seq; }, n); await p.waitForSelector('#list .tile'); }
+async function viewAllByScrolling(p) {
+  for (const id of FIRST) {
+    await p.$eval(`[data-tile="${id}"]`, el => el.scrollIntoView({ block: 'center' }));
+    await p.waitForTimeout(1150);
   }
-  assert.match(cards[0].text, /Deli House[\s\S]*\$15[\s\S]*On a purchase of \$40\+[\s\S]*Expires Nov 3/);
+  await p.$eval('#screen', el => { el.scrollTop = 0; });
+}
+async function shot(p, name) { if (SHOTS) await p.screenshot({ path: path.join(SHOTS, name) }); }
+
+test('launch: H02819 offline, one ranking request, chrome outside the banking view, tile anatomy', async () => {
+  const { ctx, page, external, errors } = await open();
+  assert.deepEqual(await tiles(page), FIRST);
+  assert.equal((await stats(page)).rank, 1);
+  assert.deepEqual(external, []);
+  assert.deepEqual(errors, []);
+  const phone = await page.textContent('#phone');
+  for (const s of ['Simulated demo', 'Main walkthrough', 'H02819', 'Replay', 'Reset', 'Why these five']) assert.ok(!phone.includes(s), s + ' must stay outside the banking view');
+  assert.equal(await page.textContent('#card-name'), 'Standard card');
+  assert.equal(await page.textContent('#earned-amount'), '$20.00');
+  assert.equal(await page.textContent('#earned-period'), 'Sep 1 – Oct 14, 2026');
+  assert.deepEqual(await page.$$eval('#pills .pill', b => b.map(x => x.textContent)),
+    ['All', 'Activated (1)', 'Groceries', 'Dining', 'Travel', 'Retail', 'Online retail', 'Fuel', 'Pharmacy', 'Entertainment']);
+  assert.equal(await page.getAttribute('[data-view="all"]', 'aria-pressed'), 'true');
+  assert.equal(await page.getAttribute('#search-btn', 'aria-label'), 'Search offers');
+  const atlas = await page.$eval('[data-tile="F1108"]', el => ({ t: el.innerText, plus: el.querySelector('.plus').getAttribute('aria-label') }));
+  assert.match(atlas.t, /Atlas Sport Plus\s+\$5 back\s+Spend \$75 or more by Nov 26\s+You spent \$808\.42 on retail in the last 30 days\./);
+  assert.equal(atlas.plus, 'Activate Atlas Sport Plus');
+  const all = await page.$$eval('#list .tile', els => els.map(e => e.innerText).join('\n'));
+  assert.doesNotMatch(all, /\bF1\d{3}\b|\bM\d{3}\b|budget|slot|score|request|unseen/i);
+  assert.equal((await page.$$('.tile .reason, .tile .t-reason')).length, 5);
+  await shot(page, 'desktop-launch.png');
   await ctx.close();
 });
 
-test('ID input: lowercase with spaces works; invalid IDs never fall back to another customer', async () => {
+test('main walkthrough via +: activate Atlas, Done, Activated, back to All -> Lumen Beauty leads', async () => {
   const { ctx, page } = await open();
-  await page.fill('#cid', '  h03 417 ');
+  await viewAllByScrolling(page);
+  assert.equal(await page.textContent('#c-viewed'), '5 of 5');
+  await page.click('[data-activate="F1108"]');
+  assert.ok(await page.$eval('[data-tile="F1108"] .plus', b => b.disabled && b.getAttribute('aria-busy') === 'true'), 'pending state disables repeat taps');
+  await page.click('[data-tile="F1108"] .plus', { force: true }).catch(() => {});
+  await sheetOpen(page);
+  const sheet = await page.textContent('#sheet');
+  for (const s of ['Offer activated', 'Atlas Sport Plus', '$5 back', 'Pay with your Standard card', 'Expires on November 26, 2026', '$5 back on a purchase of $75 or more', 'Offer details', 'Disclaimer', 'Third-party disclosure']) assert.ok(sheet.includes(s), s);
+  assert.ok(!sheet.includes('Go to website'));
+  await page.click('#sheet summary >> text=Offer details');
+  assert.ok((await page.textContent('#sheet')).includes('[Offer details to be supplied]'));
+  await shot(page, 'activated-sheet.png');
+  const before = await stats(page);
+  assert.equal(before.activate, 1);
+  await page.click('[data-sheet-done]');
+  await sheetClosed(page);
+  assert.equal((await stats(page)).rank, 1, 'closing a sheet makes zero calls');
+  assert.deepEqual(await tiles(page), FIRST);
+  assert.equal(await page.getAttribute('[data-tile="F1108"] .check', 'aria-label'), 'Activated');
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Activated', 'focus restored to the check');
+  assert.equal(await page.textContent('[data-view="activated"]'), 'Activated (2)');
+  assert.equal(await page.textContent('#earned-amount'), '$20.00');
+  assert.equal((await page.evaluate(() => window.__hopper.sim().activations.length)), 1);
+  await page.click('[data-view="activated"]');
+  assert.deepEqual(await acts(page), ['F1187', 'F1108']);
+  const jm = await page.$eval('[data-act="F1187"]', e => e.innerText);
+  assert.match(jm, /Junction Market[\s\S]*\$5 back on \$75[\s\S]*Expires today/);
+  await page.click('[data-act="F1108"] .tile-main');
+  await sheetOpen(page);
+  assert.ok(!(await page.$('#sheet [data-activate]')), 'no repeat activation action');
+  assert.ok((await page.textContent('#sheet')).includes('Activated'));
+  await page.keyboard.press('Escape');
+  await sheetClosed(page);
+  assert.equal(await page.getAttribute('[data-view="activated"]', 'aria-pressed'), 'true', 'stays in Activated');
+  assert.equal((await stats(page)).rank, 1);
+  await page.click('[data-view="all"]');
+  await waitRank(page, 2);
+  assert.deepEqual(await tiles(page), NEXT);
+  assert.equal((await stats(page)).rank, 2);
+  assert.match(await page.textContent('#rv-why'), /Refreshed list · request 2[\s\S]*Lumen Beauty/);
+  await page.click('[data-view="all"]');
+  assert.equal((await stats(page)).rank, 2, 'tapping the selected pill makes no request');
+  await shot(page, 'refreshed.png');
+  await ctx.close();
+});
+
+test('main walkthrough via the tile and the direct "View activated offers" route', async () => {
+  const { ctx, page } = await open();
+  await page.click('#simulate-view');
+  assert.equal(await page.textContent('#c-viewed'), '5 of 5');
+  await page.click('[data-tile="F1108"] .tile-main');
+  await sheetOpen(page);
+  const t = await page.textContent('#sheet');
+  for (const s of ['Atlas Sport Plus', '$5 back', 'Minimum purchase $75', 'Expires on November 26, 2026']) assert.ok(t.includes(s), s);
+  await page.click('#sheet [data-activate="F1108"]');
+  await page.waitForSelector('#sheet-title-status');
+  assert.equal(await page.textContent('#sheet-title-status'), 'Offer activated');
+  await page.click('[data-goto-activated]');
+  await sheetClosed(page);
+  assert.equal(await page.getAttribute('[data-view="activated"]', 'aria-pressed'), 'true');
+  assert.deepEqual(await acts(page), ['F1187', 'F1108']);
+  assert.equal((await stats(page)).rank, 1);
+  await page.click('[data-view="all"]');
+  await waitRank(page, 2);
+  assert.deepEqual(await tiles(page), NEXT);
+  await ctx.close();
+});
+
+test('every dismissal path makes zero calls and keeps the list: X, backdrop, Escape, Back, swipe', async () => {
+  const { ctx, page } = await open();
+  const ways = {
+    x: () => page.click('#sheet-close'),
+    backdrop: () => page.mouse.click(700, 120),
+    escape: () => page.keyboard.press('Escape'),
+    back: () => page.goBack(),
+    swipe: async () => { const b = await page.locator('#sheet-handle').boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + 10); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2, b.y + 200, { steps: 6 }); await page.mouse.up(); }
+  };
+  for (const [name, fn] of Object.entries(ways)) {
+    await page.click('[data-tile="F1016"] .tile-main');
+    await sheetOpen(page);
+    if (name === 'backdrop') { const box = await page.locator('#phone').boundingBox(); await page.mouse.click(box.x + 200, box.y + 60); }
+    else await fn();
+    await sheetClosed(page);
+    assert.equal((await stats(page)).rank, 1, name);
+    assert.deepEqual(await tiles(page), FIRST, name);
+  }
+  await ctx.close();
+});
+
+test('card selector and cashback activity preserve the list', async () => {
+  const { ctx, page } = await open();
+  await page.click('#card-btn');
+  await sheetOpen(page);
+  assert.equal(await page.locator('#sheet .choice').count(), 1);
+  assert.match(await page.textContent('#sheet .choice'), /Standard card/);
+  await page.click('#sheet .choice');
+  await sheetClosed(page);
+  await page.click('#activity-btn');
+  await sheetOpen(page);
+  const a = await page.textContent('#sheet');
+  assert.match(a, /Junction Market[\s\S]*Redeemed Oct 9, 2026[\s\S]*\$20\.00[\s\S]*Total cashback earned\s*\$20\.00/);
+  assert.match(a, /not the date cashback posts/);
+  await page.click('#sheet-close');
+  await sheetClosed(page);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'activity-btn');
+  assert.deepEqual(await tiles(page), FIRST);
+  assert.equal((await stats(page)).rank, 1);
+  await ctx.close();
+});
+
+test('search and category pills filter the saved inventory locally; clearing restores', async () => {
+  const { ctx, page } = await open();
+  await page.click('#search-btn');
+  await page.fill('#search-input', 'LUMEN');
+  assert.deepEqual(await page.$$eval('#list .t-name', e => e.map(x => x.textContent)).then(n => n.every(x => /Lumen/.test(x)) && n.length > 0), true);
+  await page.fill('#search-input', 'zzz');
+  assert.match(await page.textContent('#list'), /No offers match/);
+  await page.click('[data-clear-filters]');
+  assert.deepEqual(await tiles(page), FIRST);
+  await page.click('#search-cancel');
+  await page.click('[data-view="retail"]');
+  const cats = await page.evaluate(() => Array.from(document.querySelectorAll('#list .tile[data-tile]')).map(t => window.__hopper.engine.offer(t.dataset.tile).category));
+  assert.ok(cats.length > 0 && cats.length <= 5 && cats.every(c => c === 'retail'));
+  assert.equal((await tiles(page))[0], 'F1108');
+  await page.click('[data-view="all"]');
+  assert.deepEqual(await tiles(page), FIRST);
+  assert.equal((await stats(page)).rank, 1, 'filters never request');
+  await ctx.close();
+});
+
+test('website preview for online offers only (CartCloud Plus), with Back', async () => {
+  const { ctx, page } = await open();
+  await page.click('[data-tile="F1134"] .tile-main');
+  await sheetOpen(page);
+  await page.click('#sheet [data-website]');
+  await page.waitForSelector('#site-layer:not([hidden])');
+  assert.match(await page.textContent('#site-layer'), /CartCloud Plus[\s\S]*No external website is opened/);
+  await page.click('[data-site-back]');
+  assert.ok(await page.isVisible('#sheet'), 'offer sheet stays intact behind the preview');
+  await page.keyboard.press('Escape');
+  await sheetClosed(page);
+  await page.click('[data-tile="F1108"] .tile-main');
+  await sheetOpen(page);
+  assert.equal(await page.$('#sheet [data-website]'), null);
+  await ctx.close();
+});
+
+test('failed reservation: "no longer available", no check, counts unchanged, omitted on next request', async () => {
+  const { ctx, page } = await open();
+  await page.evaluate(() => {   // another customer drains the shared campaign before the tap
+    const h = window.__hopper, e = h.engine, s = h.sim();
+    const f = e.funding(s, 'F1016');
+    s.reserved.F1016 = (s.reserved.F1016 || 0) + f.slots * f.rewardCents;
+  });
+  await page.click('[data-activate="F1016"]');
+  await page.waitForSelector('[data-tile="F1016"].unavailable');
+  assert.match(await page.textContent('[data-tile="F1016"]'), /This offer is no longer available\./);
+  assert.equal(await page.$('[data-tile="F1016"] .check'), null);
+  assert.equal(await page.textContent('[data-view="activated"]'), 'Activated (1)');
+  assert.equal(await page.textContent('#earned-amount'), '$20.00');
+  assert.deepEqual(await tiles(page), FIRST, 'list stays stable');
+  await page.click('[data-view="activated"]');
+  await page.click('[data-view="all"]');
+  await waitRank(page, 2);
+  assert.ok(!(await tiles(page)).includes('F1016'));
+  await ctx.close();
+});
+
+test('reviewer: shortcuts, breakdown only for H02819, funding, notes, optional H00763', async () => {
+  const { ctx, page } = await open();
+  const why = await page.textContent('#rv-why');
+  assert.match(why, /75 unseen and 2 previously viewed/);
+  assert.match(why, /Retail\s*\$808\.42[\s\S]*Travel\s*\$704\.26[\s\S]*Groceries\s*\$648\.83[\s\S]*Dining\s*\$387\.63[\s\S]*Online retail\s*\$182\.29/);
+  assert.match(why, /Home improvement has \$422\.96 of spend but no eligible offer/);
+  assert.match(why, /entertainment at \$155\.10/);
+  assert.match(why, /\$2,000\.00[\s\S]*6 × \$5\.00[\s\S]*\$1,970\.00 · 394 slots/);
+  await page.click('[data-highlight="F1033"]');
+  assert.ok(await page.$('[data-tile="F1033"].highlight'));
+  await page.click('[data-activate="F1108"]'); await sheetOpen(page); await page.click('[data-sheet-done]');
+  assert.match(await page.textContent('#fund-now'), /\$1,965\.00 · 393 slots/);
+  await page.click('[data-cid="H00561"]');
+  await waitRank(page, 2);
+  assert.ok(await page.isHidden('#rv-why'));
+  assert.equal((await tiles(page))[3], 'F1183');
+  assert.match(await page.textContent('#rv-note'), /PetroMax[\s\S]*#4[\s\S]*omitted[\s\S]*\$57\.95[\s\S]*\$50/);
+  await page.click('[data-cid="H01899"]');
+  await waitRank(page, 3);
+  assert.match(await page.textContent('#rv-note'), /Wayfare Rentals[\s\S]*\$404\.85[\s\S]*\$689\.23 on Sep 8[\s\S]*displaces Junction Market/);
+  await page.click('.more summary');
+  await page.click('[data-cid="H00763"]');
+  await waitRank(page, 4);
+  assert.equal(await page.textContent('#earned-amount'), '$0.00');
+  assert.equal(await page.textContent('[data-view="activated"]'), 'Activated (0)');
+  assert.match(await page.textContent('#rv-note'), /RailNorth House moved from #2 in generic to #1/);
+  await page.click('#activity-btn'); await sheetOpen(page);
+  assert.match(await page.textContent('#sheet'), /\$0\.00 cashback earned/);
+  await page.keyboard.press('Escape');
+  await page.click('[data-cid="H02819"]');
+  await waitRank(page, 5);
+  assert.ok((await tiles(page)).length === 5);
+  assert.equal(await page.textContent('[data-view="activated"]'), 'Activated (2)', 'prior simulated actions kept when returning');
+  await ctx.close();
+});
+
+test('lookup: any ID via the same path; invalid clears private details; switching closes sheets', async () => {
+  const { ctx, page } = await open();
+  await page.click('[data-tile="F1108"] .tile-main'); await sheetOpen(page);
+  await page.keyboard.press('Escape');
+  await page.fill('#cid', '  h01 234 ');
   await page.press('#cid', 'Enter');
-  assert.deepEqual(await cardIds(page), ['F1173', 'F1130', 'F1015', 'F1188', 'F1117']);
-  assert.equal(await page.inputValue('#cid'), 'H03417');
-  for (const bad of ['H99999', 'H4000', 'abc', '']) {
-    await page.fill('#cid', bad);
-    await page.click('button[type=submit]');
-    assert.equal(await page.locator('#panel-discover .offer').count(), 0, bad);
+  await waitRank(page, 2);
+  assert.deepEqual(await tiles(page), await page.evaluate(() => window.__hopper.engine.rank(window.__hopper.engine.newSimulation(), 'H01234').offers.map(r => r.offerId)));
+  assert.equal(await page.inputValue('#cid'), 'H01234');
+  assert.match(await page.textContent('#rv-note'), /placement breakdown is shown only for H02819/);
+  for (const bad of ['H99999', '', 'nope']) {
+    await page.fill('#cid', bad); await page.press('#cid', 'Enter');
+    assert.equal(await page.locator('#list .tile').count(), 0);
+    assert.equal(await page.textContent('#earned-amount'), '—');
     assert.equal(await page.getAttribute('#cid', 'aria-invalid'), 'true');
     assert.ok((await page.textContent('#cid-error')).length > 5);
-    assert.equal(await page.locator('.chip[aria-pressed="true"]').count(), 0);
-    assert.match(await page.textContent('#panel-discover'), /No cardholder selected/);
-    assert.equal(await page.textContent('#activated-count'), '0');
   }
-  await page.fill('#cid', 'h00143'); await page.press('#cid', 'Enter');
-  assert.deepEqual(await cardIds(page), ['F1153', 'F1021', 'F1172', 'F1150', 'F1044']);
-  assert.equal(await page.getAttribute('#cid', 'aria-invalid'), null);
+  await page.click('[data-cid="H02819"]');
+  await page.waitForSelector('#list .tile');
+  await page.click('[data-tile="F1161"] .tile-main'); await sheetOpen(page);
+  await page.evaluate(() => document.querySelector('[data-cid="H00561"]').click());
+  await sheetClosed(page);
+  await page.waitForFunction(() => window.__hopper.ui().cid === 'H00561' && window.__hopper.ui().req);
+  // Stale responses: rapid switching shows only the last customer.
+  await page.evaluate(() => { ['H00001', 'H00002', 'H00003'].forEach(id => document.querySelector('[data-cid="H00561"]') && 0); });
+  await page.fill('#cid', 'H00001'); await page.press('#cid', 'Enter');
+  await page.fill('#cid', 'H00002'); await page.press('#cid', 'Enter');
+  await page.waitForFunction(() => window.__hopper.ui().cid === 'H00002' && window.__hopper.ui().req && window.__hopper.ui().req.cardholderId === 'H00002');
   await ctx.close();
 });
 
-test('all five acceptance IDs render the engine order; a sample of other IDs too', async () => {
+test('How we judge V1: three sections, numbers, closing preserves state and logs no impressions', async () => {
   const { ctx, page } = await open();
-  const ACC = { H00454: 'F1045 F1010 F1153 F1150 F1121', H00143: 'F1153 F1021 F1172 F1150 F1044', H03417: 'F1173 F1130 F1015 F1188 F1117',
-    H00408: 'F1156 F1057 F1117 F1146 F1180', H00763: 'F1057 F1117 F1013 F1142 F1177' };
-  for (const [cid, exp] of Object.entries(ACC)) {
-    await page.click(`.chip[data-cid="${cid}"]`);
-    assert.equal((await cardIds(page)).join(' '), exp, cid);
-  }
-  for (const n of [1, 2, 999, 1234, 2500, 3999, 4000]) {
-    const cid = 'H' + String(n).padStart(5, '0');
-    await page.fill('#cid', cid); await page.press('#cid', 'Enter');
-    assert.deepEqual(await cardIds(page), await engineIds(page, cid), cid);
-  }
+  await page.evaluate(() => window.__hopper.setViewMs(200));
+  await page.$eval('#screen', el => { el.scrollTop = 200; });
+  await page.waitForTimeout(400);
+  const imp = await page.evaluate(() => window.__hopper.sim().impressions.length);
+  await page.click('#judge-btn');
+  const t = await page.textContent('#judge');
+  for (const s of ['Historical results', 'Live experiment', 'Rollout criteria and guardrails', '75 of 400', '18.75%', '18.25%', '0.50 percentage point',
+    'Adopt V1 if customers spend meaningfully more on the card, the bank earns more after costs and customers and merchants remain protected.',
+    'No new offers', 'The bank’s current ordering', 'Personalized V1']) assert.ok(t.includes(s), s);
+  await page.click('#judge summary >> text=How the offline check works');
+  assert.match(await page.textContent('#judge'), /67[\s\S]*8[\s\S]*6[\s\S]*319/);
+  await page.$eval('#screen', el => { el.scrollTop = 600; });
+  await page.waitForTimeout(600);
+  assert.equal(await page.evaluate(() => window.__hopper.sim().impressions.length), imp, 'no impressions while the panel covers the cards');
+  await page.$eval('#screen', el => { el.scrollTop = 200; });
+  await page.keyboard.press('Escape');
+  assert.ok(await page.isHidden('#judge'));
+  assert.equal(await page.$eval('#screen', el => el.scrollTop), 200);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'judge-btn');
+  assert.equal((await stats(page)).rank, 1);
+  assert.deepEqual(await tiles(page), FIRST);
   await ctx.close();
 });
 
-test('plus: reserves, removes, fills the gap, confirms and moves to Activated; duplicate clicks reserve once', async () => {
+test('reset demo restores H02819, balances and counters', async () => {
   const { ctx, page } = await open();
-  const before = await cardIds(page);
-  await page.evaluate(() => { const b = document.querySelector('[data-activate="F1045"]'); b.click(); b.click(); b.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-  await page.waitForSelector('#toast:not([hidden])');
-  const after = await cardIds(page);
-  assert.equal(after.length, 5);
-  assert.ok(!after.includes('F1045'));
-  assert.deepEqual(after.filter(id => before.includes(id)), before.filter(id => id !== 'F1045'));
-  assert.match(await page.textContent('#toast'), /Offer activated.*\$15 cash back at Deli House is reserved for you\. Use your Hopper card by Nov 3/);
-  assert.match(await announced(page), /Activated \$15 cash back at Deli House/);
-  assert.equal(await page.textContent('#activated-count'), '2');
-  const log = await page.evaluate(() => window.__hopper.sim().log.filter(e => e.type === 'activate').length);
-  assert.equal(log, 1);
-  assert.equal(await page.evaluate(() => window.__hopper.sim().reservedCents.F1045), 1500);
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'activated-toast.png') });
-  await page.click('#toast [data-goto="activated"]');
-  const act = await page.$$eval('#panel-activated .offer', els => els.map(e => ({ id: e.dataset.activated, text: e.innerText })));
-  assert.deepEqual(act.map(a => a.id), ['F1187', 'F1045']);
-  assert.match(act[0].text, /Ends today/);
-  assert.match(act[1].text, /Activated/);
-  assert.doesNotMatch(act[1].text, /Ends/);
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'activated-tab.png') });
-  await ctx.close();
-});
-
-test('switching IDs keeps state isolated per customer with a shared campaign balance; reset restores all', async () => {
-  const { ctx, page } = await open();
-  const avail0 = await page.evaluate(() => window.__hopper.engine.availableCents(window.__hopper.sim(), 'F1153'));
-  await page.click('[data-activate="F1153"]');                  // H00454 takes Coastline Hotels
-  await page.waitForSelector('#toast:not([hidden])');
-  await page.click('.chip[data-cid="H00143"]');
-  assert.equal(await page.textContent('#activated-count'), '2'); // H00143's own two prior activations
-  assert.ok(!(await page.$$eval('#panel-activated .offer', els => els.map(e => e.dataset.activated))).includes('F1153'));
-  assert.equal(await page.evaluate(() => window.__hopper.engine.availableCents(window.__hopper.sim(), 'F1153')), avail0 - 5000);
-  await page.click('.chip[data-cid="H00454"]');
-  assert.equal(await page.textContent('#activated-count'), '2');
+  await page.click('[data-activate="F1108"]'); await sheetOpen(page); await page.click('[data-sheet-done]');
+  await page.click('[data-cid="H00561"]'); await waitRank(page, 2);
   await page.click('#reset');
-  assert.equal(await page.inputValue('#cid'), 'H00454');
-  assert.deepEqual(await cardIds(page), ['F1045', 'F1010', 'F1153', 'F1150', 'F1121']);
-  assert.equal(await page.textContent('#activated-count'), '1');
-  assert.equal(await page.evaluate(() => window.__hopper.engine.availableCents(window.__hopper.sim(), 'F1153')), avail0);
-  assert.match(await announced(page), /Reset/);
+  await waitRank(page, 1);
+  assert.deepEqual(await tiles(page), FIRST);
+  assert.equal(await page.textContent('[data-view="activated"]'), 'Activated (1)');
+  assert.equal(await page.evaluate(() => window.__hopper.engine.funding(window.__hopper.sim(), 'F1108').slots), 394);
+  assert.equal(await page.textContent('#c-act'), '0');
+  assert.equal(await page.getAttribute('[data-cid="H02819"]', 'aria-pressed'), 'true');
   await ctx.close();
 });
 
-test('refresh keeps order; simulate next visit marks exactly the five as seen and reranks', async () => {
+test('keyboard: Enter on + opens the sheet with focus; Escape returns focus to the green check', async () => {
   const { ctx, page } = await open();
-  const a = await cardIds(page);
-  await page.click('#refresh');
-  assert.deepEqual(await cardIds(page), a);
-  const stat = async id => Number(await page.textContent('#' + id));
-  const unseen0 = await stat('stat-unseen');
-  await page.click('#next-visit');
-  const b = await cardIds(page);
-  assert.equal(b.length, 5);
-  assert.ok(b.every(id => !a.includes(id)));
-  assert.equal(await stat('stat-unseen'), unseen0 - 5);
-  assert.deepEqual(Object.keys(await page.evaluate(() => window.__hopper.sim().customers.H00454.seen)).sort(), a.slice().sort());
-  await page.click('#refresh');
-  assert.deepEqual(await cardIds(page), b);
-  assert.match(await page.textContent('#review'), /visit 2/);
-  await ctx.close();
-});
-
-test('reviewer panel: counts, exclusions, category dollars per position and benchmark comparison', async () => {
-  const { ctx, page } = await open();
-  const t = await page.textContent('#review');
-  assert.equal(await page.textContent('#stat-live'), '173');
-  assert.match(t, /Percentage offers/);
-  assert.match(t, /\$934\.51/);
-  assert.match(t, /Generic benchmark/);
-  assert.match(t, /bank’s current ordering, which is unknown/);
-  await page.click('.chip[data-cid="H00763"]');
-  assert.match(await page.textContent('#failure-callout'), /F1152 at RailNorth House.*#2.*\$859\.19.*\$300/);
-  await page.click('#review-toggle');
-  assert.equal(await page.getAttribute('#review-toggle', 'aria-expanded'), 'false');
-  assert.ok(await page.isHidden('#review-body'));
-  await ctx.close();
-});
-
-test('limited inventory, empty state, and activations stay visible when nothing new can be activated', async () => {
-  const { ctx, page } = await open();
-  await page.click('.chip[data-cid="H03417"]');
-  let sawLimited = false, guard = 0;
-  while (await page.locator('#panel-discover .plus').count() > 0 && guard++ < 200) {
-    if (await page.locator('#limited').count()) sawLimited = true;
-    await page.locator('#panel-discover .plus').first().click();
-    await page.waitForFunction(() => !document.querySelector('.offer.leaving'));
-  }
-  assert.ok(sawLimited, 'limited-inventory notice shown when fewer than five remain');
-  assert.match(await page.textContent('#panel-discover'), /You’re all caught up/);
-  const n = Number(await page.textContent('#activated-count'));
-  assert.ok(n > 50, 'activations accumulate: ' + n);
-  await page.click('[data-goto="activated"]');
-  assert.equal(await page.locator('#panel-activated .offer').count(), n);
-  assert.equal(await page.isDisabled('#next-visit'), true);
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'empty-state.png') });
-  await ctx.close();
-});
-
-test('keyboard: visible focus, Enter activates, arrow keys move between tabs', async () => {
-  const { ctx, page } = await open();
-  await page.focus('[data-activate="F1045"]');
-  const outline = await page.$eval('[data-activate="F1045"]', el => getComputedStyle(el).outlineStyle);
-  assert.notEqual(outline, 'none');
+  await page.focus('[data-activate="F1108"]');
+  assert.notEqual(await page.$eval('[data-activate="F1108"]', el => getComputedStyle(el).outlineStyle), 'none');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('#toast:not([hidden])');
-  const focused = await page.evaluate(() => document.activeElement.getAttribute('aria-label'));
-  assert.match(focused, /^Activate /, 'focus lands on the next offer');
-  await page.focus('#tab-discover');
-  await page.keyboard.press('ArrowRight');
-  assert.equal(await page.getAttribute('#tab-activated', 'aria-selected'), 'true');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'tab-activated');
-  await page.keyboard.press('ArrowLeft');
-  assert.equal(await page.getAttribute('#tab-discover', 'aria-selected'), 'true');
-  // Tab order reaches the ID field and quick examples.
-  await page.focus('#cid');
-  await page.keyboard.press('Tab');
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Show offers');
+  await sheetOpen(page);
+  await page.waitForSelector('#sheet-title-status');
+  assert.ok(await page.evaluate(() => document.getElementById('sheet').contains(document.activeElement)));
+  for (let i = 0; i < 12; i++) await page.keyboard.press('Tab');
+  assert.ok(await page.evaluate(() => document.getElementById('sheet').contains(document.activeElement)), 'focus is trapped in the sheet');
+  await page.keyboard.press('Escape');
+  await sheetClosed(page);
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Activated');
   await ctx.close();
 });
 
-test('mobile 390 px: no horizontal scroll, cardholder view before reviewer panel', async () => {
+test('mobile 390 px: banking view first, reviewer drawer, pills scroll, one tile per row, 44 px targets', async () => {
   const { ctx, page } = await open({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
-  const phone = await page.locator('#phone').boundingBox();
-  const review = await page.locator('#review').boundingBox();
-  assert.ok(phone.y < review.y);
-  assert.ok(phone.width <= 390);
-  await page.locator('[data-activate="F1045"]').tap();
-  await page.waitForSelector('#toast:not([hidden])');
+  assert.ok(await page.isHidden('#rv-why') || !(await page.locator('#reviewer').evaluate(e => e.classList.contains('open'))));
+  const sizes = await page.$$eval('#list .tile', els => els.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.width)]; }));
+  assert.ok(sizes.every(s => s[0] === sizes[0][0] && s[1] === sizes[0][1] && s[1] > 330), 'one full-width tile per row');
+  const targets = await page.$$eval('.plus, .pill, #search-btn, #card-btn, #activity-btn, #drawer-toggle', els => els.map(e => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); }));
+  assert.ok(targets.every(t => t >= 44), 'touch targets >= 44px: ' + targets.join(','));
+  assert.ok(await page.$eval('#pills', el => el.scrollWidth > el.clientWidth), 'pills scroll horizontally');
+  await shot(page, 'mobile-launch.png');
+  await page.locator('[data-activate="F1108"]').tap();
+  await sheetOpen(page);
+  assert.ok(await page.evaluate(() => { const r = document.querySelector('[data-goto-activated]').getBoundingClientRect(); return r.bottom <= window.innerHeight; }), 'actions not covered');
+  await shot(page, 'mobile-sheet.png');
+  await page.locator('[data-sheet-done]').tap();
+  await sheetClosed(page);
+  await page.click('#drawer-toggle');
+  await page.waitForSelector('#reviewer.open');
+  const order = await page.$$eval('#reviewer > *', els => els.filter(e => e.offsetParent !== null).map(e => e.id || e.className).sort((a, b) => 0));
+  const first = await page.evaluate(() => { const els = Array.from(document.querySelectorAll('#reviewer > *')).filter(e => e.offsetParent !== null && !e.classList.contains('drawer-head')); return els.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0].id; });
+  assert.equal(first, 'rv-why', 'Why these five? is the first item in the drawer');
+  await shot(page, 'mobile-drawer.png');
+  await page.click('#drawer-close');
+  // Percentage formatting check (formatting only).
+  await page.click('#drawer-toggle');
+  await page.fill('#cid', 'h02122'); await page.press('#cid', 'Enter');
+  await page.waitForFunction(() => window.__hopper.ui().cid === 'H02122' && window.__hopper.ui().req);
+  await page.locator('[data-view="activated"]').tap();
+  const row = await page.$eval('[data-act="F1096"]', e => e.innerText);
+  assert.match(row, /Urban Outfit House[\s\S]*10% back[\s\S]*10% back on \$20/);
+  await page.locator('[data-act="F1096"] .tile-main').tap();
+  await sheetOpen(page);
+  assert.match(await page.textContent('#sheet'), /10% back on a purchase of \$20 or more[\s\S]*|Expires on November 3, 2026/);
+  assert.match(await page.textContent('#sheet'), /Expires on November 3, 2026/);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'mobile.png'), fullPage: true });
-  await page.click('#view-judge');
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
-  await ctx.close();
-});
-
-test('How to judge V1: historical result, failure case and live test, separate from offers', async () => {
-  const { ctx, page } = await open();
-  assert.ok(await page.isHidden('#judge-view'));
-  await page.click('#view-judge');
-  assert.ok(await page.isHidden('#offers-view'));
-  const t = await page.textContent('#judge-view');
-  for (const s of ['17.00%', '18.25%', '−1.25 pp', '68 of 400', '73 of 400', 'cannot establish causality', 'RailNorth House', '$859.19', '$300', 'Oct 27',
-    'no offer was actually shown', 'longer spend history', '60-day total card spend', 'no-offer holdout', 'iROAS', 'full and timely payment', 'does not reserve 20,000']) {
-    assert.ok(t.includes(s), s);
-  }
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'judge.png'), fullPage: true });
-  await page.click('#inspect-failure');
-  assert.ok(await page.isVisible('#offers-view'));
-  assert.equal(await page.inputValue('#cid'), 'H00763');
-  assert.ok(await page.isVisible('#failure-callout'));
   await ctx.close();
 });

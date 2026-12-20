@@ -1,70 +1,70 @@
 #!/usr/bin/env python3
-"""Independent re-implementation of the V1 contract, straight from the raw CSVs.
-It shares no code or intermediate files with src/ranker.js. tests/engine.test.js
-compares every cardholder's V1 and generic top five, terms and reasons to it.
-Usage: python3 -I tests/oracle.py data_dir out.json"""
-import csv, hashlib, json, sys, os
+"""Independent re-implementation of the V1 contract from the raw CSVs (no shared code
+with src/ranker.js). Writes every cardholder's V1 and generic lists with reasons.
+Usage: python3 -I tests/oracle.py csv_dir out.json"""
+import csv, hashlib, json, os, sys
 from collections import defaultdict
 from decimal import Decimal
 
 D, OUT = sys.argv[1], sys.argv[2]
-R = '2026-10-15'
-rd = lambda n: list(csv.DictReader(open(os.path.join(D, n), newline='', encoding='utf-8')))
-merchants = {m['merchant_id']: m for m in rd('merchants.csv')}
-offers = rd('offers.csv')
+R, LB0, LB1 = '2026-10-15', '2026-09-15', '2026-10-14'
+def rows(n):
+    with open(os.path.join(D, n), newline='', encoding='utf-8') as fh:
+        yield from csv.DictReader(fh)
+merch = {m['merchant_id']: m for m in rows('merchants.csv')}
+offers = list(rows('offers.csv'))
 for o in offers:
-    o['category'] = merchants[o['merchant_id']]['category']
-    o['merchant_name'] = merchants[o['merchant_id']]['merchant_name']
+    o['category'] = merch[o['merchant_id']]['category']; o['name'] = merch[o['merchant_id']]['merchant_name']
 live = [o for o in offers if o['start_date'] <= R <= o['end_date']]
-before = lambda s: bool(s) and s < R
+pre = lambda s: bool(s) and s < R
 ev = defaultdict(dict); commit = defaultdict(int)
-for e in rd('offer_events.csv'):
+for e in rows('offer_events.csv'):
+    if (e['cardholder_id'], e['offer_id']) not in [(k, x) for k in [e['cardholder_id']] for x in ev[e['cardholder_id']]] and pre(e['activated_date']):
+        commit[e['offer_id']] += 1
     ev[e['cardholder_id']][e['offer_id']] = e
-    if before(e['activated_date']): commit[e['offer_id']] += 1
-spend = defaultdict(lambda: defaultdict(Decimal)); total = defaultdict(Decimal)
-for t in csv.DictReader(open(os.path.join(D, 'transactions.csv'), newline='', encoding='utf-8')):
-    if '2026-08-02' <= t['date'] <= '2026-08-31':
-        a = Decimal(t['amount']); spend[t['cardholder_id']][t['merchant_category']] += a; total[t['merchant_category']] += a
-PHRASE = {'grocery': 'groceries', 'retail': 'retail shopping', 'online retail': 'online shopping', 'pharmacy': 'pharmacy purchases'}
-def dollars(x):
+spend = defaultdict(lambda: defaultdict(Decimal)); tot = defaultdict(Decimal)
+for t in rows('transactions.csv'):
+    if LB0 <= t['date'] <= LB1:
+        a = Decimal(t['amount']); spend[t['cardholder_id']][t['merchant_category']] += a; tot[t['merchant_category']] += a
+PH = {'grocery': 'groceries', 'online retail': 'online shopping', 'pharmacy': 'pharmacy purchases'}
+def usd(x, dec):
     x = Decimal(x).quantize(Decimal('0.01'))
-    return f'${x:,.0f}' if x == x.to_integral_value() else f'${x:,.2f}'
+    return f'${x:,.2f}' if dec or x != x.to_integral_value() else f'${x:,.0f}'
+def reward(o): return (usd(o['reward_value'], False) if o['reward_type'] == 'cashback_fixed' else o['reward_value'] + '%') + ' back'
 def reason(o, s):
-    if s > 0: return f"You spent {dollars(s)} on {PHRASE.get(o['category'], o['category'])} in August."
-    rv = dollars(o['reward_value']) if o['reward_type'] == 'cashback_fixed' else o['reward_value'] + '%'
-    ms = Decimal(o['min_spend'])
-    terms = f'a single purchase of {dollars(ms)} or more' if ms > 0 else 'a single purchase'
-    return f"Earn {rv} back on {terms} at {o['merchant_name']}."
-def rank(cid, generic):
-    e = ev.get(cid, {}); groups = [[], []]
+    if s > 0: return f"You spent {usd(s, True)} on {PH.get(o['category'], o['category'].lower())} in the last 30 days."
+    m = Decimal(o['min_spend'])
+    return f"Earn {reward(o)}" + (f" when you spend {usd(m, False)} or more" if m > 0 else ' on a purchase') + f" at {o['name']}."
+def rank(cid, generic=False, seen=(), act=()):
+    e = ev.get(cid, {}); g = ([], [])
     for o in live:
         x = e.get(o['offer_id'])
-        if x and (before(x['redeemed_date']) or before(x['activated_date'])): continue
+        if x and (pre(x['redeemed_date']) or pre(x['activated_date'])) or o['offer_id'] in act: continue
         if o['reward_type'] != 'cashback_fixed': continue
         rv = int(o['reward_value'])
         if int(o['merchant_budget']) - commit[o['offer_id']] * rv < rv: continue
-        w = total[o['category']] if generic else spend[cid].get(o['category'], Decimal(0))
-        key = (-w, hashlib.sha256(f"{cid}|{o['offer_id']}".encode('utf-8')).hexdigest(), o['offer_id'])
-        groups[1 if x and before(x['shown_date']) else 0].append((key, o))
+        w = tot[o['category']] if generic else spend[cid].get(o['category'], Decimal(0))
+        k = (-w, hashlib.sha256(f"{cid}|{o['offer_id']}".encode()).hexdigest(), o['offer_id'])
+        g[1 if (x and pre(x['shown_date'])) or o['offer_id'] in seen else 0].append((k, o))
     out, used = [], set()
-    for g in groups:
-        rem = [o for _, o in sorted(g, key=lambda k: k[0])]
+    for grp in g:
+        rem = [o for _, o in sorted(grp, key=lambda z: z[0])]
         while rem and len(out) < 5:
-            cats, nxt, any_pick = set(), [], False
+            cats, nxt, hit = set(), [], False
             for o in rem:
                 if o['merchant_id'] in used: continue
                 if len(out) < 5 and o['category'] not in cats:
-                    out.append(o); used.add(o['merchant_id']); cats.add(o['category']); any_pick = True
+                    out.append(o); used.add(o['merchant_id']); cats.add(o['category']); hit = True
                 else: nxt.append(o)
             rem = nxt
-            if not any_pick: break
+            if not hit: break
     return out
 res = {}
-for h in rd('cardholders.csv'):
-    cid = h['cardholder_id']
-    v1 = rank(cid, False)
-    res[cid] = {
-        'v1': [[o['offer_id'], reason(o, spend[cid].get(o['category'], Decimal(0))), o['merchant_name'], o['reward_value'], o['min_spend'], o['end_date']] for o in v1],
-        'generic': [o['offer_id'] for o in rank(cid, True)]}
+for h in rows('cardholders.csv'):
+    c = h['cardholder_id']; v = rank(c)
+    res[c] = {'v1': [[o['offer_id'], reason(o, spend[c].get(o['category'], Decimal(0))), reward(o), o['min_spend'], o['end_date']] for o in v],
+              'generic': [o['offer_id'] for o in rank(c, True)]}
+first = [r[0] for r in res['H02819']['v1']]
+res['_H02819_next'] = [o['offer_id'] for o in rank('H02819', seen=set(first), act={'F1108'})]
 json.dump(res, open(OUT, 'w'))
-print(f'oracle: {len(res)} cardholders')
+print('oracle:', len(res) - 1, 'cardholders')

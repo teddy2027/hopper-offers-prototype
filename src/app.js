@@ -306,8 +306,8 @@
     var reasonRow = (ui.req && (ui.req.candidates.filter(function (c) { return c.offer.id === o.id; })[0])) ? engine.pitchFor(ui.cid, o) : '';
     if (act) {
       var just = mode === 'just';
-      return '<div class="sh-head">' + logo(o, 'lg') + '<h2 class="sh-name" id="sheet-title">' + esc(o.merchant) + '</h2>' +
-          '<p class="sh-status"><span class="ok-dot">' + ICON.check + '</span><span id="sheet-title-status">Added to card</span></p></div>' +
+      return '<div class="sh-head">' + logo(o, 'lg') + '<div class="sh-id"><h2 class="sh-name" id="sheet-title">' + esc(o.merchant) + '</h2>' +
+          '<p class="sh-status"><span class="ok-dot">' + ICON.check + '</span><span id="sheet-title-status">Added to card</span></p></div></div>' +
         '<p class="sh-reward">' + esc(R.rewardText(o)) + '</p>' +
         '<ul class="facts">' +
           '<li><span class="k">Payment card</span><span class="v">Pay with ' + esc(card) + '</span></li>' +
@@ -320,7 +320,7 @@
         '</div>' + termsMore();
     }
     var na = !!ui.unavailable[o.id], pending = !!ui.pending[o.id];
-    return '<div class="sh-head">' + logo(o, 'lg') + '<h2 class="sh-name" id="sheet-title">' + esc(o.merchant) + '</h2></div>' +
+    return '<div class="sh-head">' + logo(o, 'lg') + '<div class="sh-id"><h2 class="sh-name" id="sheet-title">' + esc(o.merchant) + '</h2></div></div>' +
       '<p class="sh-reward">' + esc(R.rewardText(o)) + '</p>' +
       '<p class="sh-terms">' + (o.minSpendCents > 0 ? 'Minimum purchase ' + money(o.minSpendCents) : 'No minimum purchase') + '</p>' +
       '<p class="sh-terms">Expires on ' + longDate(o.end) + '</p>' +

@@ -24,7 +24,7 @@
 - **Above the fold:** offers are prioritized for impressions and discovery. Four full tiles show on a 390 × 844 phone and in the desktop frame, and a test enforces this.
 - **Tiles:** every tile is identical in size (126 px), with the logo in the same place, across both the discovery and Activated lists. Reward (bold), merchant and terms take one line each; an "Expires today / in N days" tag replaces the date when expiry is within 7 days. The personal insight sits under a hairline and always fits in two lines. A test renders all 7,016 distinct lines across the 4,000 cardholders at desktop and 360 px widths.
 - **Activation:** tapping anywhere on a discovery tile activates it, and the + does the same; the + is the keyboard and screen-reader control. A double tap activates once. Tapping an activated tile opens its details.
-- **After activation:** the sheet shows the merchant logo, the merchant name, "✓ Added to card" underneath, then the centered reward. It says "Pay with Standard Card ••6266", then Go to website and View activated offers.
+- **After activation:** the sheet shows the merchant logo at the left, with the merchant name and "✓ Added to card" stacked beside it (all left-aligned), then the reward centered below. It says "Pay with Standard Card ••6266", then Go to website and View activated offers.
 - **Card digits:** "Standard Card ••6266". The case data has no card numbers, so the last four digits are illustrative, derived deterministically from the cardholder ID.
 - **Customer one-liner:** shown on the tile and in the offer sheet. It turns the customer's own last-30-day habit into this offer's payoff, using only lookback data:
   - "4 of your last 8 retail purchases were $75+. The next one here earns $5 back."

@@ -98,8 +98,8 @@
     var words = base.split(/\s+/).filter(function (w) { return /[A-Za-z]/.test(w); });
     var mono = words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 1);
     var svg = '<svg class="logo ' + (size || '') + '" viewBox="0 0 44 44" aria-hidden="true" focusable="false">' +
-      '<rect width="44" height="44" rx="12" fill="' + color + '"/>' +
-      '<rect x="3.5" y="3.5" width="37" height="37" rx="9" fill="none" stroke="#D8C39A" stroke-opacity=".45" stroke-width=".8"/>' +
+      '<circle cx="22" cy="22" r="22" fill="' + color + '"/>' +
+      '<circle cx="22" cy="22" r="19.2" fill="none" stroke="#D8C39A" stroke-opacity=".4" stroke-width=".8"/>' +
       '<text x="22" y="' + (mono.length > 1 ? 28.5 : 29.5) + '" text-anchor="middle" font-family="Display, Georgia, serif" font-size="' + (mono.length > 1 ? 18 : 21) +
       '" font-weight="600" fill="#F6EFE2" letter-spacing=".4">' + esc(mono.toUpperCase()) + '</text></svg>';
     logoCache[key] = svg;
@@ -146,6 +146,11 @@
   }
 
   // ---------- rendering: customer view ----------
+  // The case data has no card numbers: last four digits are illustrative, derived from the cardholder ID.
+  function cardName(cid) {
+    var n = parseInt(R.sha256Hex('card|' + cid).slice(0, 8), 16) % 10000;
+    return engine.card(cid).label + ' \u2022\u2022' + ('000' + n).slice(-4);
+  }
   function isActivated(id) { return ui.cid && engine.status(sim, ui.cid, engine.offer(id)) === 'activated'; }
 
   function renderSummary() {
@@ -155,7 +160,7 @@
       return;
     }
     var card = engine.card(ui.cid), cb = engine.cashback(ui.cid);
-    $('card-name').textContent = card.label;
+    $('card-name').textContent = cardName(ui.cid);
     $('earned-amount').textContent = cb.complete ? money(cb.earnedCents, true) : 'Unavailable';
   }
 
@@ -192,27 +197,27 @@
       action = '<button type="button" class="plus" data-activate="' + id + '" aria-label="Activate ' + esc(o.merchant) + '">' + ICON.plus + '</button>';
     }
     return '<li class="tile' + (na ? ' unavailable' : '') + '" data-tile="' + id + '" data-pos="' + pos + '">' +
-      '<button type="button" class="tile-main" data-open="' + id + '">' +
-        '<span class="t-top">' + logo(o) + '<span class="t-body">' +
-          '<span class="t-name" id="nm-' + id + '">' + esc(o.merchant) + '</span>' +
+      '<button type="button" class="tile-main" data-open="' + id + '">' + logo(o) +
+        '<span class="t-body">' +
           '<span class="t-reward">' + esc(R.rewardText(o)) + '</span>' +
+          '<span class="t-name" id="nm-' + id + '">' + esc(o.merchant) + '</span>' +
           '<span class="t-terms">' + esc(minLine(o)) + '</span>' +
           (d <= R.FLAG_DAYS ? '<span class="t-flag">' + ICON.clock + expiryFlag(d) + '</span>' : '') +
-        '</span></span>' +
-        (na ? '<span class="t-unavail">This offer is no longer available.</span>' : '<span class="t-reason">' + ICON.spark + '<span>' + esc(r.pitch || r.reason) + '</span></span>') +
+          (na ? '<span class="t-unavail">This offer is no longer available.</span>' : '<span class="t-reason">' + esc(r.pitch || r.reason) + '</span>') +
+        '</span>' +
       '</button><div class="tile-action">' + action + '</div></li>';
   }
 
   function activatedHtml(a) {
     var o = a.offer;
     return '<li class="tile" data-act="' + o.id + '">' +
-      '<button type="button" class="tile-main" data-review="' + o.id + '">' +
-        '<span class="t-top">' + logo(o) + '<span class="t-body">' +
-          '<span class="t-name" id="an-' + o.id + '">' + esc(o.merchant) + '</span>' +
+      '<button type="button" class="tile-main" data-review="' + o.id + '">' + logo(o) +
+        '<span class="t-body">' +
           '<span class="t-reward">' + esc(R.rewardText(o)) + '</span>' +
-          '<span class="t-terms">' + esc(shortTerms(o)) + '</span>' +
-          (a.endingSoon ? '<span class="t-flag">' + ICON.clock + expiryFlag(a.daysLeft) + '</span>' : '<span class="t-terms">Expires ' + shortDate(o.end) + '</span>') +
-        '</span></span>' +
+          '<span class="t-name" id="an-' + o.id + '">' + esc(o.merchant) + '</span>' +
+          '<span class="t-terms">' + esc(shortTerms(o)) + (a.endingSoon ? '' : ' · Expires ' + shortDate(o.end)) + '</span>' +
+          (a.endingSoon ? '<span class="t-flag">' + ICON.clock + expiryFlag(a.daysLeft) + '</span>' : '') +
+        '</span>' +
       '</button><div class="tile-action"><span class="check" role="img" aria-label="Activated">' + ICON.check + '</span></div></li>';
   }
 
@@ -329,11 +334,11 @@
   function cardSheet() {
     var c = engine.card(ui.cid);
     return '<h2 class="sh-h" id="sheet-title">Choose a card</h2><p class="sh-sub">Cards available for offers</p>' +
-      '<button type="button" class="choice" data-choose-card aria-current="true"><span class="card-thumb" aria-hidden="true"></span><span>' + esc(c.label) + '</span><span class="tick" aria-hidden="true">' + ICON.check + '</span><span class="sr-only">(selected)</span></button>';
+      '<button type="button" class="choice" data-choose-card aria-current="true"><span class="card-thumb" aria-hidden="true"></span><span>' + esc(cardName(ui.cid)) + '</span><span class="tick" aria-hidden="true">' + ICON.check + '</span><span class="sr-only">(selected)</span></button>';
   }
   function activitySheet() {
     var cb = engine.cashback(ui.cid);
-    var head = '<h2 class="sh-h" id="sheet-title">Cashback activity</h2><p class="sh-sub">' + esc(engine.card(ui.cid).label) + ' · ' + shortDate(cb.from) + ' – ' + shortDate(cb.to) + ', ' + parts(cb.to).y + '</p>';
+    var head = '<h2 class="sh-h" id="sheet-title">Cashback activity</h2><p class="sh-sub">' + esc(cardName(ui.cid)) + ' · ' + shortDate(cb.from) + ' – ' + shortDate(cb.to) + ', ' + parts(cb.to).y + '</p>';
     if (!cb.complete) return head + '<div class="empty"><h2>Activity unavailable</h2><p>We couldn’t load cashback history. This doesn’t mean you earned $0.00.</p></div>';
     var row = function (it) {
       var o = engine.offer(it.offerId);

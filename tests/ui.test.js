@@ -48,20 +48,20 @@ test('launch: H02819 offline, one ranking request, chrome outside the banking vi
   assert.deepEqual(errors, []);
   const phone = await page.textContent('#phone');
   for (const s of ['Simulated demo', 'Main walkthrough', 'H02819', 'Replay', 'Reset', 'Why these five']) assert.ok(!phone.includes(s), s + ' must stay outside the banking view');
-  assert.equal(await page.textContent('#card-name'), 'Standard card');
+  assert.match(await page.textContent('#card-name'), /^Standard card \u2022\u2022\d{4}$/, 'card tier with last four digits');
   assert.equal(await page.textContent('#earned-amount'), '$20.00');
   assert.equal(await page.$('#earned-period'), null, 'no cashback period on the main screen');
   assert.ok(!phone.includes('Sep 1') && !phone.includes('Oct 14'));
   const body = (await page.textContent('body')) + (await page.title());
   assert.doesNotMatch(body, /hopper/i, 'no Hopper branding anywhere');
   const fit = await page.evaluate(() => { const sc = document.getElementById('screen').getBoundingClientRect(); return [...document.querySelectorAll('#list .tile')].filter(t => t.getBoundingClientRect().bottom <= sc.bottom).length; });
-  assert.ok(fit >= 3, 'three full tiles visible before scrolling: ' + fit);
+  assert.ok(fit >= 4, 'four full tiles visible before scrolling: ' + fit);
   assert.deepEqual(await page.$$eval('#pills .pill', b => b.map(x => x.textContent)),
     ['All', 'Activated (1)', 'Groceries', 'Dining', 'Travel', 'Retail', 'Online retail', 'Fuel', 'Pharmacy', 'Entertainment']);
   assert.equal(await page.getAttribute('[data-view="all"]', 'aria-pressed'), 'true');
   assert.equal(await page.getAttribute('#search-btn', 'aria-label'), 'Search offers');
   const atlas = await page.$eval('[data-tile="F1108"]', el => ({ t: el.textContent, plus: el.querySelector('.plus').getAttribute('aria-label') }));
-  assert.match(atlas.t, /Atlas Sport Plus\$5 backSpend \$75 or more by Nov 264 of your last 8 retail purchases were \$75 or more\. Your next one here earns \$5 back\./);
+  assert.match(atlas.t, /\$5 backAtlas Sport PlusSpend \$75 or more by Nov 264 of your last 8 retail purchases were \$75 or more\. Your next one here earns \$5 back\./);
   assert.equal(atlas.plus, 'Activate Atlas Sport Plus');
   const all = await page.$$eval('#list .tile', els => els.map(e => e.innerText).join('\n'));
   assert.doesNotMatch(all, /\bF1\d{3}\b|\bM\d{3}\b|budget|slot|score|request|unseen/i);
@@ -321,7 +321,7 @@ test('lookup: any ID via the same path; invalid clears private details; switchin
 test('How we judge V1: three sections, numbers, closing preserves state and logs no impressions', async () => {
   const { ctx, page } = await open();
   await page.evaluate(() => window.__offers.setViewMs(200));
-  await page.$eval('#screen', el => { el.scrollTop = 200; });
+  await page.$eval('#screen', el => { el.scrollTop = 60; });
   await page.waitForTimeout(400);
   const imp = await page.evaluate(() => window.__offers.sim().impressions.length);
   await page.click('#judge-btn');
@@ -334,10 +334,10 @@ test('How we judge V1: three sections, numbers, closing preserves state and logs
   await page.$eval('#screen', el => { el.scrollTop = 600; });
   await page.waitForTimeout(600);
   assert.equal(await page.evaluate(() => window.__offers.sim().impressions.length), imp, 'no impressions while the panel covers the cards');
-  await page.$eval('#screen', el => { el.scrollTop = 200; });
+  await page.$eval('#screen', el => { el.scrollTop = 60; });
   await page.keyboard.press('Escape');
   assert.ok(await page.isHidden('#judge'));
-  assert.equal(await page.$eval('#screen', el => el.scrollTop), 200);
+  assert.equal(await page.$eval('#screen', el => el.scrollTop), 60);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'judge-btn');
   assert.equal((await stats(page)).rank, 1);
   assert.deepEqual(await tiles(page), FIRST);
@@ -380,6 +380,8 @@ test('mobile 390 px: banking view first, reviewer drawer, pills scroll, one tile
   assert.ok(await page.isHidden('#rv-why') || !(await page.locator('#reviewer').evaluate(e => e.classList.contains('open'))));
   const sizes = await page.$$eval('#list .tile', els => els.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.width)]; }));
   assert.ok(sizes.every(s => s[0] === sizes[0][0] && s[1] === sizes[0][1] && s[1] > 330), 'one full-width tile per row');
+  const mfit = await page.evaluate(() => [...document.querySelectorAll('#list .tile')].filter(t => t.getBoundingClientRect().bottom <= innerHeight).length);
+  assert.ok(mfit >= 4, 'four full tiles above the fold on a 390x844 phone: ' + mfit);
   const targets = await page.$$eval('.plus, .pill, #search-btn, #card-btn, #activity-btn, #drawer-toggle', els => els.map(e => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); }));
   assert.ok(targets.every(t => t >= 44), 'touch targets >= 44px: ' + targets.join(','));
   assert.ok(await page.$eval('#pills', el => el.scrollWidth > el.clientWidth), 'pills scroll horizontally');
@@ -403,7 +405,7 @@ test('mobile 390 px: banking view first, reviewer drawer, pills scroll, one tile
   await page.waitForFunction(() => window.__offers.ui().cid === 'H02122' && window.__offers.ui().req);
   await page.locator('[data-view="activated"]').tap();
   const row = await page.$eval('[data-act="F1096"]', e => e.textContent);
-  assert.match(row, /Urban Outfit House[\s\S]*10% back[\s\S]*10% back on \$20/);
+  assert.match(row, /10% backUrban Outfit House10% back on \$20 · Expires Nov 3/);
   await page.locator('[data-act="F1096"] .tile-main').tap();
   await sheetOpen(page);
   assert.match(await page.textContent('#sheet'), /10% back on a purchase of \$20 or more[\s\S]*|Expires on November 3, 2026/);

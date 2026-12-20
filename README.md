@@ -19,8 +19,10 @@
 ## Design notes
 
 - **Unbranded:** written as the issuing bank's own app. There is no third-party branding; "Offers" is the page title.
-- **Premium visual system:** ivory canvas, ink text, champagne-gold accents, and a dark card panel showing the card and cashback earned. Display type is Cormorant Garamond and body text is Inter, both embedded under the Open Font License (`src/fonts/`). Merchant marks are original serif monograms keyed by merchant_id.
-- **Above the fold:** three full offer tiles show on a 390 × 844 phone and in the desktop frame. This is checked by a test.
+- **Premium visual system:** ivory canvas, navy text and actions, champagne-gold accents, and a slim navy strip showing the card and cashback earned. Display type is Cormorant Garamond and body text is Inter, both embedded under the Open Font License (`src/fonts/`). Merchant marks are original serif monograms keyed by merchant_id.
+- **Above the fold:** offers are prioritized for impressions and discovery. Four full tiles show on a 390 × 844 phone and in the desktop frame, and a test enforces this.
+- **Tile hierarchy:** reward (bold) → merchant → spend-by terms → personal insight, with a round logo and a + at the right (36 px visible, 44 px touch target).
+- **Card digits:** "Standard card ••6266". The case data has no card numbers, so the last four digits are illustrative, derived deterministically from the cardholder ID.
 - **Customer one-liner:** shown on the tile and in the offer sheet. It turns the customer's own last-30-day habit into this offer's payoff, using only lookback data:
   - "4 of your last 8 retail purchases were $75 or more. Your next one here earns $5 back."
   - "Your last travel purchase was $704.26. The next one like it here earns $100 back."

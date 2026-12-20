@@ -120,22 +120,22 @@ test('offline evaluation: 75 vs 73 of 400 and the four selected examples', () =>
 test('customer one-liner: H02819 lines and every branch, lookback-only', () => {
   const r = eng.rank(eng.newSimulation(), 'H02819');
   assert.deepEqual(r.offers.map(x => x.pitch), [
-    '4 of your last 8 retail purchases were $75 or more. Your next one here earns $5 back.',
-    'Your last travel purchase was $704.26. The next one like it here earns $100 back.',
-    '5 of your last 6 grocery purchases were $50 or more. Your next one here earns $25 back.',
-    'You spent $387.63 on dining in the last 30 days. Spend $75 here and get $15 back.',
-    'You spent $182.29 on online shopping in the last 30 days. Spend $100 here and get $15 back.'
+    '4 of your last 8 retail purchases were $75+. The next one here earns $5 back.',
+    'Your last travel purchase was $704.26. The next one here earns $100 back.',
+    '5 of your last 6 grocery purchases were $50+. The next one here earns $25 back.',
+    'You spent $387.63 on dining in the last 30 days. Spend $75 here for $15 back.',
+    'You spent $182.29 on online shopping in the last 30 days. Spend $100 here for $15 back.'
   ]);
   const o = { merchant: 'Test Shop', category: 'grocery', type: 'cashback_fixed', value: 10, minSpendCents: 5000 };
   assert.equal(R.pitch(o, 0, 0, 0), 'Earn $10 back when you spend $50 or more at Test Shop.', 'zero spend: terms only');
-  assert.equal(R.pitch(o, 4000, 1, 0), 'Your last grocery purchase was $40.00. Spend $50 here and get $10 back.');
-  assert.equal(R.pitch(o, 6000, 1, 1), 'Your last grocery purchase was $60.00. The next one like it here earns $10 back.');
-  assert.equal(R.pitch(o, 12000, 2, 2), 'Your last 2 grocery purchases were both $50 or more. The next one here earns $10 back.');
-  assert.equal(R.pitch(o, 30000, 3, 3), 'Your last 3 grocery purchases were all $50 or more. The next one here earns $10 back.');
-  assert.equal(R.pitch(o, 9000, 3, 1), '1 of your last 3 grocery purchases was $50 or more. Your next one here earns $10 back.');
-  assert.equal(R.pitch(o, 9000, 3, 0), 'You spent $90.00 on groceries in the last 30 days. Spend $50 here and get $10 back.');
-  assert.equal(R.pitch(Object.assign({}, o, { minSpendCents: 0 }), 9000, 3, null), 'You made 3 grocery purchases in the last 30 days. Your next one here earns $10 back.');
-  assert.equal(R.pitch(Object.assign({}, o, { type: 'cashback_percent', category: 'online retail' }), 9000, 3, 2), '2 of your last 3 online purchases were $50 or more. Your next one here earns 10% back.');
+  assert.equal(R.pitch(o, 4000, 1, 0), 'Your last grocery purchase was $40.00. Spend $50 here for $10 back.');
+  assert.equal(R.pitch(o, 6000, 1, 1), 'Your last grocery purchase was $60.00. The next one here earns $10 back.');
+  assert.equal(R.pitch(o, 12000, 2, 2), 'Your last 2 grocery purchases were both $50+. The next one here earns $10 back.');
+  assert.equal(R.pitch(o, 30000, 3, 3), 'Your last 3 grocery purchases were all $50+. The next one here earns $10 back.');
+  assert.equal(R.pitch(o, 9000, 3, 1), '1 of your last 3 grocery purchases was $50+. The next one here earns $10 back.');
+  assert.equal(R.pitch(o, 9000, 3, 0), 'You spent $90.00 on groceries in the last 30 days. Spend $50 here for $10 back.');
+  assert.equal(R.pitch(Object.assign({}, o, { minSpendCents: 0 }), 9000, 3, null), 'You made 3 grocery purchases in the last 30 days. The next one here earns $10 back.');
+  assert.equal(R.pitch(Object.assign({}, o, { type: 'cashback_percent', category: 'online retail' }), 9000, 3, 2), '2 of your last 3 online purchases were $50+. The next one here earns 10% back.');
   // Missing counts fall back to the factual reason, never to a guess.
   const bare = R.createEngine(Object.assign({}, snap, { count: undefined, qualify: undefined }));
   assert.equal(bare.rank(bare.newSimulation(), 'H02819').offers[0].pitch, 'You spent $808.42 on retail in the last 30 days.');

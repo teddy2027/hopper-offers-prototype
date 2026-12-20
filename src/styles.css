@@ -68,24 +68,23 @@ button:disabled { cursor: default; }
 .search-clear { position: absolute; right: 2px; top: 2px; width: 40px; height: 40px; border: 0; background: transparent; font-size: 22px; color: var(--muted); border-radius: 50%; }
 .text-btn { border: 0; background: transparent; color: var(--ink-2); font-weight: 600; font-size: 14px; min-height: 44px; padding: 0 6px; }
 
-/* card + cashback: slim navy strip so more offers fit above the fold */
+/* card + cashback: one slim navy line so more offers fit above the fold */
 .card-summary {
-  margin: 4px 16px 0; padding: 0 6px 6px 12px; border-radius: 16px; color: #eef1f7;
+  display: flex; align-items: center; gap: 9px;
+  margin: 4px 16px 0; padding: 0 4px 0 12px; border-radius: 14px; color: #eef1f7;
   background: linear-gradient(120deg, #1d3766 0%, #142a52 55%, #0f2244 100%);
   box-shadow: inset 0 0 0 1px rgba(216, 195, 154, .2), 0 8px 18px -12px rgba(15, 34, 68, .55);
 }
-.card-row { display: flex; align-items: center; gap: 9px; }
-.card-thumb { width: 30px; height: 20px; border-radius: 4px; flex: none; position: relative;
+.card-thumb { width: 28px; height: 19px; border-radius: 4px; flex: none; position: relative;
   background: linear-gradient(135deg, #e9d7b0 0%, #b8955c 45%, #7d6234 100%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
-.card-thumb::after { content: ""; position: absolute; left: 4px; top: 6px; width: 7px; height: 5px; border-radius: 1px; background: rgba(15, 34, 68, .55); }
-.card-select { border: 0; background: transparent; color: inherit; display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14px; min-height: 44px; padding: 0 2px; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
-.chev { width: 7px; height: 7px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(45deg) translateY(-2px); opacity: .8; }
-.earned-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: -8px; min-height: 32px; }
-.earned { display: flex; align-items: baseline; gap: 6px; }
-.earned-amount { font-size: 17px; font-weight: 700; letter-spacing: .005em; font-variant-numeric: tabular-nums; color: #fff; }
-.earned-label { font-size: 12.5px; color: #c7cfdd; }
-.activity-link { color: #e6d3ad; font-size: 13px; font-weight: 600; text-decoration: underline; text-decoration-color: rgba(230, 211, 173, .5); text-underline-offset: 3px; padding: 0 6px; margin: -6px 0; }
-.activity-link:hover { color: #fff; }
+.card-thumb::after { content: ""; position: absolute; left: 4px; top: 6px; width: 6px; height: 5px; border-radius: 1px; background: rgba(15, 34, 68, .55); }
+.card-select { border: 0; background: transparent; color: inherit; display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14px; min-height: 46px; padding: 0 2px; min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chev { width: 7px; height: 7px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(45deg) translateY(-2px); opacity: .8; flex: none; }
+.earned { margin-left: auto; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.earned-amount { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: #fff; }
+.earned-link { border: 0; background: transparent; color: #e6d3ad; font-size: 14px; font-weight: 600; min-height: 46px; min-width: 44px; padding: 0 8px 0 2px;
+  text-decoration: underline; text-decoration-color: rgba(230, 211, 173, .55); text-underline-offset: 3px; }
+.earned-link:hover { color: #fff; }
 .card-summary :focus-visible { outline-color: #e6d3ad; }
 
 .pills-wrap { margin-top: 2px; }
@@ -103,14 +102,18 @@ button:disabled { cursor: default; }
 .tile:hover { border-color: var(--line-2); box-shadow: 0 4px 14px -8px rgba(15, 34, 68, .25); }
 .tile.highlight { outline: 2.5px solid var(--gold); outline-offset: 2px; }
 .tile.unavailable { background: #f3f0ea; }
-.tile-main { width: 100%; display: flex; gap: 12px; align-items: flex-start; text-align: left; border: 0; background: transparent; padding: 11px 12px 11px 12px; border-radius: 14px; }
+/* Every tile is identical in size: one line each for reward, merchant and terms; the insight always takes two lines. */
+.tile-main { width: 100%; height: 124px; display: flex; flex-direction: column; align-items: stretch; text-align: left; border: 0; background: transparent; padding: 10px 12px; border-radius: 14px; cursor: pointer; overflow: hidden; }
+.t-top { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
 .t-body { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.t-reward { font-size: 16.5px; font-weight: 700; line-height: 1.2; color: var(--ink); padding-right: 40px; letter-spacing: -.005em; }
-.t-name { font-size: 14px; font-weight: 500; color: var(--ink-2); line-height: 1.3; padding-right: 40px; }
-.t-terms { font-size: 12.5px; color: var(--muted); line-height: 1.35; margin-top: 1px; }
-.t-reason { font-size: 12.5px; line-height: 1.38; color: var(--ink); margin-top: 5px; padding-left: 9px; border-left: 2px solid var(--gold); }
-.t-flag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--warn); background: var(--warn-soft); border-radius: 999px; padding: 2px 8px; margin-top: 4px; align-self: flex-start; }
-.t-unavail { font-size: 12.5px; font-weight: 600; color: var(--danger); margin-top: 5px; }
+.t-reward, .t-name, .t-terms { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 40px; }
+.t-reward { font-size: 16.5px; font-weight: 700; line-height: 20px; color: var(--ink); letter-spacing: -.005em; }
+.t-name { font-size: 14px; font-weight: 500; color: var(--ink-2); line-height: 18px; }
+.t-terms { font-size: 12.5px; color: var(--muted); line-height: 20px; height: 20px; display: flex; align-items: center; gap: 6px; }
+.t-reason { font-size: 12.5px; line-height: 17px; height: 34px; color: var(--ink); margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); box-sizing: content-box;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.t-flag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; line-height: 1; color: var(--warn); background: var(--warn-soft); border-radius: 999px; padding: 3px 7px; flex: none; }
+.t-unavail { color: var(--danger); font-weight: 600; }
 .tile-action { position: absolute; top: 6px; right: 6px; }
 .plus, .check { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; }
 /* 44px touch target; the visible circle is 36px */
@@ -144,7 +147,7 @@ button:disabled { cursor: default; }
 .btn-primary:disabled { background: #57565a; }
 .btn-ghost { background: transparent; border: 1px solid var(--line-2); }
 .btn-ghost:hover { border-color: var(--ink); }
-.btn-block { width: 100%; min-height: 52px; }
+.btn-block { width: 100%; min-height: 46px; font-size: 14.5px; }
 
 /* ---------- bottom sheet ---------- */
 .sheet-layer, .site-layer { position: absolute; inset: 0; z-index: 10; }
@@ -159,20 +162,20 @@ button:disabled { cursor: default; }
 .handle span { width: 38px; height: 4px; border-radius: 2px; background: var(--line-2); }
 .sheet-close { position: absolute; top: 10px; right: 12px; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); display: grid; place-items: center; z-index: 2; color: var(--ink); }
 .sheet-body { overflow-y: auto; padding: 6px 22px 24px; }
-.sh-head { display: flex; gap: 14px; align-items: center; padding-right: 50px; margin-top: 4px; }
-.sh-name { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-.sh-reward { font-family: var(--serif); font-size: 44px; font-weight: 600; line-height: 1; margin-top: 16px; font-variant-numeric: lining-nums; }
-.sh-terms { font-size: 14.5px; color: var(--ink-2); margin-top: 6px; }
+.sh-head { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 0 50px; margin-top: 2px; }
+.sh-name { font-size: 16px; font-weight: 600; color: var(--ink); }
+.sh-reward { text-align: center; font-family: var(--serif); font-size: 38px; font-weight: 600; line-height: 1; margin-top: 12px; font-variant-numeric: lining-nums; }
+.sh-terms { font-size: 14.5px; color: var(--ink-2); margin-top: 6px; text-align: center; }
 .sh-insight { display: flex; gap: 9px; align-items: flex-start; margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: var(--gold-soft); font-size: 14px; line-height: 1.45; color: var(--ink); }
 .sh-insight svg { flex: none; color: var(--gold-ink); margin-top: 3px; }
-.sh-status { display: flex; align-items: center; gap: 10px; color: var(--ok); font-weight: 600; font-size: 15px; letter-spacing: .01em; margin-bottom: 14px; }
-.sh-status .ok-dot { width: 28px; height: 28px; border-radius: 50%; background: var(--ok); color: #fff; display: grid; place-items: center; }
-.sh-status .ok-dot svg { width: 15px; height: 15px; }
+.sh-status { display: inline-flex; align-items: center; gap: 7px; color: var(--ok); font-weight: 600; font-size: 13.5px; margin-top: -4px; }
+.sh-status .ok-dot { width: 20px; height: 20px; border-radius: 50%; background: var(--ok); color: #fff; display: grid; place-items: center; }
+.sh-status .ok-dot svg { width: 12px; height: 12px; }
 .facts { list-style: none; padding: 0; margin: 18px 0 0; border-top: 1px solid var(--line); }
 .facts li { display: grid; grid-template-columns: 112px 1fr; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
 .facts .k { color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; padding-top: 2px; }
 .facts .v { font-weight: 500; }
-.sh-actions { display: grid; gap: 10px; margin-top: 20px; }
+.sh-actions { display: grid; gap: 8px; margin-top: 18px; }
 .sh-msg { margin-top: 14px; padding: 10px 12px; border-radius: 14px; background: var(--danger-soft); color: var(--danger); font-weight: 600; font-size: 14px; }
 .terms-more { margin-top: 18px; border-top: 1px solid var(--line); }
 .terms-more details { border-bottom: 1px solid var(--line); }

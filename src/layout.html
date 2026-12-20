@@ -31,14 +31,9 @@
           <button type="button" class="text-btn" id="search-cancel">Cancel</button>
         </div>
         <section class="card-summary" aria-label="Card and cashback">
-          <div class="card-row">
-            <span class="card-thumb" aria-hidden="true"></span>
-            <button type="button" class="card-select" id="card-btn" aria-haspopup="dialog"><span id="card-name"></span><span class="chev" aria-hidden="true"></span></button>
-          </div>
-          <div class="earned-row">
-            <p class="earned"><span class="earned-amount" id="earned-amount"></span> <span class="earned-label">cashback earned</span></p>
-            <button type="button" class="text-btn activity-link" id="activity-btn">View activity</button>
-          </div>
+          <span class="card-thumb" aria-hidden="true"></span>
+          <button type="button" class="card-select" id="card-btn" aria-haspopup="dialog"><span id="card-name"></span><span class="chev" aria-hidden="true"></span></button>
+          <p class="earned"><span class="earned-amount" id="earned-amount"></span> <button type="button" class="earned-link" id="activity-btn" aria-haspopup="dialog">earned<span class="sr-only">, view cashback activity</span></button></p>
         </section>
         <div class="pills-wrap">
           <div class="pills" id="pills" role="group" aria-label="Filter offers"></div>

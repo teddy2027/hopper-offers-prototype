@@ -12,7 +12,8 @@
   - Percentage-offer activation is blocked.
   - Zero-dollar redemption, missing data vs zero, idempotency, the last slot, strict-before dates and expiry boundaries.
   - A static check that no future data reaches the bundle.
-- **Browser (14/14, Chromium, file://, every non-file request aborted, 0 external requests, 0 console errors).**
+- **Browser (15/15, Chromium, file://, every non-file request aborted, 0 external requests, 0 console errors).**
+  - One-line card strip; identical tile size and logo placement in both lists; all 7,016 distinct one-liners fit in two lines at desktop and 360 px; tap-anywhere activation activates once on a double tap; "Added to card" sits under the merchant name with the amount centered.
   - No third-party branding anywhere on the page or in its title; no cashback period on the main screen; three full tiles visible before scrolling (desktop and 390 px).
   - Go to website after activation for every offer (and before activation for online offers), with focus returning on Back and zero calls.
   - Both activation paths and the direct "View activated offers" route.

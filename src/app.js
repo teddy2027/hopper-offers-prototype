@@ -149,7 +149,7 @@
   // The case data has no card numbers: last four digits are illustrative, derived from the cardholder ID.
   function cardName(cid) {
     var n = parseInt(R.sha256Hex('card|' + cid).slice(0, 8), 16) % 10000;
-    return engine.card(cid).label + ' \u2022\u2022' + ('000' + n).slice(-4);
+    return (engine.card(cid).tier || 'Standard') + ' Card \u2022\u2022' + ('000' + n).slice(-4);
   }
   function isActivated(id) { return ui.cid && engine.status(sim, ui.cid, engine.offer(id)) === 'activated'; }
 
@@ -182,10 +182,23 @@
     }
   }
 
+  // One tile template for every list: fixed height, logo top-left, reward / merchant / terms on one line each,
+  // insight clamped to two lines. Tapping anywhere on a discovery tile activates it; the + is the keyboard control.
+  function termsRow(o, d) {
+    return d <= R.FLAG_DAYS
+      ? '<span class="t-terms">' + esc(o.minSpendCents > 0 ? 'Spend ' + money(o.minSpendCents) + ' or more' : 'Any purchase') + ' <span class="t-flag">' + ICON.clock + expiryFlag(d) + '</span></span>'
+      : '<span class="t-terms">' + esc(minLine(o)) + '</span>';
+  }
+  function tileBody(o, idPrefix, d, line, lineClass) {
+    return '<span class="t-top">' + logo(o) + '<span class="t-body">' +
+      '<span class="t-reward">' + esc(R.rewardText(o)) + '</span>' +
+      '<span class="t-name" id="' + idPrefix + o.id + '">' + esc(o.merchant) + '</span>' +
+      termsRow(o, d) + '</span></span>' +
+      '<span class="' + lineClass + '">' + esc(line) + '</span>';
+  }
   function tileHtml(r, pos) {
     var o = r.offer, id = o.id;
     var act = isActivated(id), pending = !!ui.pending[id], na = !!ui.unavailable[id];
-    var d = daysLeft(o);
     var action;
     if (act) {
       action = '<button type="button" class="check" data-review="' + id + '" aria-label="Activated" aria-describedby="nm-' + id + '">' + ICON.check + '</button>';
@@ -196,28 +209,17 @@
     } else {
       action = '<button type="button" class="plus" data-activate="' + id + '" aria-label="Activate ' + esc(o.merchant) + '">' + ICON.plus + '</button>';
     }
-    return '<li class="tile' + (na ? ' unavailable' : '') + '" data-tile="' + id + '" data-pos="' + pos + '">' +
-      '<button type="button" class="tile-main" data-open="' + id + '">' + logo(o) +
-        '<span class="t-body">' +
-          '<span class="t-reward">' + esc(R.rewardText(o)) + '</span>' +
-          '<span class="t-name" id="nm-' + id + '">' + esc(o.merchant) + '</span>' +
-          '<span class="t-terms">' + esc(minLine(o)) + '</span>' +
-          (d <= R.FLAG_DAYS ? '<span class="t-flag">' + ICON.clock + expiryFlag(d) + '</span>' : '') +
-          (na ? '<span class="t-unavail">This offer is no longer available.</span>' : '<span class="t-reason">' + esc(r.pitch || r.reason) + '</span>') +
-        '</span>' +
-      '</button><div class="tile-action">' + action + '</div></li>';
+    return '<li class="tile' + (na ? ' unavailable' : '') + (act ? ' is-active' : '') + '" data-tile="' + id + '" data-pos="' + pos + '">' +
+      '<div class="tile-main" data-tap="' + id + '">' +
+        tileBody(o, 'nm-', daysLeft(o), na ? 'This offer is no longer available.' : (r.pitch || r.reason), na ? 't-reason t-unavail' : 't-reason') +
+      '</div><div class="tile-action">' + action + '</div></li>';
   }
 
   function activatedHtml(a) {
     var o = a.offer;
-    return '<li class="tile" data-act="' + o.id + '">' +
-      '<button type="button" class="tile-main" data-review="' + o.id + '">' + logo(o) +
-        '<span class="t-body">' +
-          '<span class="t-reward">' + esc(R.rewardText(o)) + '</span>' +
-          '<span class="t-name" id="an-' + o.id + '">' + esc(o.merchant) + '</span>' +
-          '<span class="t-terms">' + esc(shortTerms(o)) + (a.endingSoon ? '' : ' · Expires ' + shortDate(o.end)) + '</span>' +
-          (a.endingSoon ? '<span class="t-flag">' + ICON.clock + expiryFlag(a.daysLeft) + '</span>' : '') +
-        '</span>' +
+    return '<li class="tile is-active" data-act="' + o.id + '">' +
+      '<button type="button" class="tile-main" data-review="' + o.id + '">' +
+        tileBody(o, 'an-', a.daysLeft, engine.pitchFor(ui.cid, o), 't-reason') +
       '</button><div class="tile-action"><span class="check" role="img" aria-label="Activated">' + ICON.check + '</span></div></li>';
   }
 
@@ -245,9 +247,7 @@
       } else if (!acts.length) {
         list.innerHTML = '<div class="empty"><h2>No activated offers match</h2><p>Try another merchant or category.</p><button type="button" class="btn btn-ghost" data-clear-filters>Clear filters</button></div>';
       } else {
-        var soon = acts.filter(function (a) { return a.endingSoon; }).length;
-        list.innerHTML = '<p class="list-note">Soonest expiry first' + (soon ? ' · ' + soon + ' expire' + (soon === 1 ? 's' : '') + ' within 7 days' : '') + '</p>' +
-          '<ul class="tiles" aria-label="Activated offers">' + acts.map(activatedHtml).join('') + '</ul>';
+        list.innerHTML = '<ul class="tiles" aria-label="Activated offers">' + acts.map(activatedHtml).join('') + '</ul>';
       }
       return;
     }
@@ -301,16 +301,16 @@
     return o.category === 'online retail' ? '<button type="button" class="btn btn-ghost btn-block" data-website="' + o.id + '">Go to website</button>' : '';
   }
   function offerSheet(o, mode) {
-    var card = engine.card(ui.cid).label;
+    var card = cardName(ui.cid);
     var act = isActivated(o.id);
     var reasonRow = (ui.req && (ui.req.candidates.filter(function (c) { return c.offer.id === o.id; })[0])) ? engine.pitchFor(ui.cid, o) : '';
     if (act) {
       var just = mode === 'just';
-      return '<div class="sh-status">' + '<span class="ok-dot">' + ICON.check + '</span><span id="sheet-title-status">' + (just ? 'Offer activated' : 'Activated') + '</span></div>' +
-        '<div class="sh-head">' + logo(o, 'lg') + '<h2 class="sh-name" id="sheet-title">' + esc(o.merchant) + '</h2></div>' +
+      return '<div class="sh-head">' + logo(o, 'lg') + '<h2 class="sh-name" id="sheet-title">' + esc(o.merchant) + '</h2>' +
+          '<p class="sh-status"><span class="ok-dot">' + ICON.check + '</span><span id="sheet-title-status">Added to card</span></p></div>' +
         '<p class="sh-reward">' + esc(R.rewardText(o)) + '</p>' +
         '<ul class="facts">' +
-          '<li><span class="k">Payment card</span><span class="v">Pay with your ' + esc(card) + '</span></li>' +
+          '<li><span class="k">Payment card</span><span class="v">Pay with ' + esc(card) + '</span></li>' +
           '<li><span class="k">Expiration</span><span class="v">Expires on ' + longDate(o.end) + '</span></li>' +
           '<li><span class="k">Cashback terms</span><span class="v">' + esc(fullTerms(o)) + '</span></li>' +
         '</ul>' +
@@ -396,7 +396,7 @@
   });
 
   function openSite(o) {
-    var layer = $('site-layer'), card = engine.card(ui.cid).label, act = isActivated(o.id);
+    var layer = $('site-layer'), card = cardName(ui.cid), act = isActivated(o.id);
     layer.innerHTML = '<div class="site-bar"><button type="button" class="btn btn-ghost site-back" data-site-back>' + ICON.back + ' Back</button>' +
       '<span class="site-addr"><span class="lock" aria-hidden="true"></span>' + esc(o.merchant) + ' · website preview</span></div>' +
       '<div class="site-body">' +
@@ -404,7 +404,7 @@
         '<div class="site-offer"><p class="so-eyebrow">' + (act ? 'Your activated offer' : 'Offer available') + '</p>' +
           '<p class="so-reward">' + esc(R.rewardText(o)) + '</p>' +
           '<p class="so-terms">' + esc(fullTerms(o)) + '</p>' +
-          '<ul class="so-facts"><li>Pay with your ' + esc(card) + '</li><li>Expires on ' + longDate(o.end) + '</li></ul></div>' +
+          '<ul class="so-facts"><li>Pay with ' + esc(card) + '</li><li>Expires on ' + longDate(o.end) + '</li></ul></div>' +
         '<p class="site-note">In the live app this step opens ' + esc(o.merchant) + '’s website so the customer can shop and redeem. This demo is offline, so no external site is opened.</p>' +
         '<button type="button" class="btn btn-primary btn-block" data-site-back>Back to offer</button>' +
       '</div>';
@@ -485,13 +485,13 @@
         renderCustomer();
         if (ui.sheet && ui.sheet.kind === 'offer' && ui.sheet.offerId === offerId) { ui.sheet.mode = 'just'; updateSheet(); }
         else openSheet({ kind: 'offer', offerId: offerId, mode: 'just' }, originSel || '[data-tile="' + offerId + '"] .tile-action button');
-        announce('Offer activated. ' + R.rewardText(o) + ' at ' + o.merchant + '. Pay with your ' + engine.card(cid).label + ' by ' + longDate(o.end) + '.');
+        announce('Added to card. ' + R.rewardText(o) + ' at ' + o.merchant + '. Pay with ' + cardName(cid) + ' by ' + longDate(o.end) + '.');
       } else {
         ui.unavailable[offerId] = true;
         renderCustomer(); updateSheet();
         announce('This offer is no longer available.');
-        var t = document.querySelector('[data-tile="' + offerId + '"] .tile-main');
-        if (!ui.sheet && t) t.focus({ preventScroll: true });
+        var t = document.querySelector('[data-tile="' + offerId + '"] .t-reason');
+        if (!ui.sheet && t) { t.setAttribute('tabindex', '-1'); t.focus({ preventScroll: true }); }
       }
     });
   }
@@ -680,16 +680,15 @@
 
   // ---------- events ----------
   document.addEventListener('click', function (e) {
-    var b = e.target.closest('button, [data-close-judge], #backdrop');
+    var b = e.target.closest('button, [data-tap], [data-close-judge], #backdrop');
     if (!b) return;
     var d = b.dataset || {};
     if (b.id === 'backdrop') { closeSheet(); return; }
     if (d.closeJudge !== undefined) { closeJudge(); return; }
     if (d.activate) { activateOffer(d.activate, ui.sheet ? null : '[data-tile="' + d.activate + '"] .tile-action button'); return; }
-    if (d.open) {
-      var o = engine.offer(d.open);
-      logView(d.open, +(b.closest('[data-tile]').dataset.pos), 'interaction');
-      openSheet({ kind: 'offer', offerId: d.open, mode: isActivated(d.open) ? 'review' : 'details' }, '[data-tile="' + d.open + '"] .tile-main');
+    if (d.tap) {
+      if (isActivated(d.tap)) openSheet({ kind: 'offer', offerId: d.tap, mode: 'review' }, '[data-tile="' + d.tap + '"] .check');
+      else activateOffer(d.tap, '[data-tile="' + d.tap + '"] .tile-action button');
       return;
     }
     if (d.review) {

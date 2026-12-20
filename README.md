@@ -14,19 +14,22 @@
 | Oracle | `python3 -I tests/oracle.py input build/oracle.json` | Independent Python re-implementation built from the raw CSVs |
 | Evaluate | `node evaluate.js` | `build/results.json` (75/400 vs 73/400) |
 | Build | `python3 build.py` | `dist/card-offers.html` |
-| Tests | `node --test tests/engine.test.js` and `node --test tests/ui.test.js` | 17 engine and 14 browser tests. UI tests need Node 18+ and the `playwright` package with Chromium |
+| Tests | `node --test tests/engine.test.js` and `node --test tests/ui.test.js` | 18 engine and 15 browser tests. UI tests need Node 18+ and the `playwright` package with Chromium |
 
 ## Design notes
 
 - **Unbranded:** written as the issuing bank's own app. There is no third-party branding; "Offers" is the page title.
-- **Premium visual system:** ivory canvas, navy text and actions, champagne-gold accents, and a slim navy strip showing the card and cashback earned. Display type is Cormorant Garamond and body text is Inter, both embedded under the Open Font License (`src/fonts/`). Merchant marks are original serif monograms keyed by merchant_id.
+- **Premium visual system:** ivory canvas, navy text and actions, champagne-gold accents. Display type is Cormorant Garamond and body text is Inter, both embedded under the Open Font License (`src/fonts/`). Merchant marks are original round serif monograms keyed by merchant_id.
+- **Card strip (one line):** "Standard Card ••6266 ⌄ … $20.00 earned". The card name opens the card selector; the underlined "earned" opens the cashback activity sheet. There is no separate View activity link.
 - **Above the fold:** offers are prioritized for impressions and discovery. Four full tiles show on a 390 × 844 phone and in the desktop frame, and a test enforces this.
-- **Tile hierarchy:** reward (bold) → merchant → spend-by terms → personal insight, with a round logo and a + at the right (36 px visible, 44 px touch target).
-- **Card digits:** "Standard card ••6266". The case data has no card numbers, so the last four digits are illustrative, derived deterministically from the cardholder ID.
+- **Tiles:** every tile is identical in size (126 px), with the logo in the same place, across both the discovery and Activated lists. Reward (bold), merchant and terms take one line each; an "Expires today / in N days" tag replaces the date when expiry is within 7 days. The personal insight sits under a hairline and always fits in two lines. A test renders all 7,016 distinct lines across the 4,000 cardholders at desktop and 360 px widths.
+- **Activation:** tapping anywhere on a discovery tile activates it, and the + does the same; the + is the keyboard and screen-reader control. A double tap activates once. Tapping an activated tile opens its details.
+- **After activation:** the sheet shows the merchant logo, the merchant name, "✓ Added to card" underneath, then the centered reward. It says "Pay with Standard Card ••6266", then Go to website and View activated offers.
+- **Card digits:** "Standard Card ••6266". The case data has no card numbers, so the last four digits are illustrative, derived deterministically from the cardholder ID.
 - **Customer one-liner:** shown on the tile and in the offer sheet. It turns the customer's own last-30-day habit into this offer's payoff, using only lookback data:
-  - "4 of your last 8 retail purchases were $75 or more. Your next one here earns $5 back."
-  - "Your last travel purchase was $704.26. The next one like it here earns $100 back."
-  - "You spent $387.63 on dining in the last 30 days. Spend $75 here and get $15 back."
+  - "4 of your last 8 retail purchases were $75+. The next one here earns $5 back."
+  - "Your last travel purchase was $704.26. The next one here earns $100 back."
+  - "You spent $387.63 on dining in the last 30 days. Spend $75 here for $15 back."
 
   With no spend in the category, it states the terms only. The brief's factual line ("You spent $808.42 on retail in the last 30 days.") is still computed and shown in the reviewer's "Why these five?" table. An independent Python oracle reproduces all 20,000 one-liners.
 - **After activation:** the sheet's primary action is **Go to website**, which opens an offline merchant-page preview with the activated terms and a Back button. **View activated offers** remains. Dismiss with X, swipe, backdrop, Escape or device Back; none of these make a call.
@@ -55,9 +58,9 @@
 
 **0:00–1:30 · Main walkthrough · H02819 (90 s)**
 1. (10 s) "This is a simulated replay at the start of Oct 15, 2026. It's an offline banking view, and nothing calls a bank. The counters on the right show one ranking request."
-2. (15 s) Point at Atlas Sport Plus: "$5 back, spend $75 or more by Nov 26. *4 of your last 8 retail purchases were $75 or more. Your next one here earns $5 back.*" Then: "Every line is the customer's own 30-day data; the ranking itself uses the $808.42 of retail spend."
+2. (15 s) Point at Atlas Sport Plus: "$5 back, spend $75 or more by Nov 26. *4 of your last 8 retail purchases were $75+. The next one here earns $5 back.*" Then: "Every line is the customer's own 30-day data; the ranking itself uses the $808.42 of retail spend."
 3. (15 s) Open **Why these five?**: "75 unseen offers, 2 previously viewed. We show unseen first. Order follows 30-day category spend: retail, travel, groceries, dining, online retail. Reward size doesn't affect rank. Home improvement has $422.96 of spend but no eligible offer, so it's skipped." Click a row to highlight its tile.
-4. (20 s) Tap **+** on Atlas. The sheet reads "Offer activated" with "Pay with your Standard card", "Expires on November 26, 2026" and "$5 back on a purchase of $75 or more". Point at the funding box: $2,000 − 6×$5 = $1,970 (394 slots) → $1,965 (393 slots). Note one activation request and zero ranking requests.
+4. (20 s) Tap the Atlas tile. The sheet reads "Added to card" with "Pay with Standard Card ••6266", "Expires on November 26, 2026" and "$5 back on a purchase of $75 or more". Point at the funding box: $2,000 − 6×$5 = $1,970 (394 slots) → $1,965 (393 slots). Note one activation request and zero ranking requests.
 5. (10 s) Tap **Go to website** to show the hand-off to the merchant (offline preview), then **Back** and close with **X**. The same five stay in the same order, with a green check on Atlas, Activated (2), and $20.00 earned unchanged.
 6. (10 s) Tap **Activated (2)**. Junction Market is first with "Expires today", then Atlas. Zero requests.
 7. (10 s) Tap **All**. That's exactly one new ranking request. Lumen Beauty, Coastline Hotels, Valley Express, Diner Express and Clickwise Place now lead, because viewed offers drop behind unseen ones.

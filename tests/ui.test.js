@@ -48,7 +48,11 @@ test('launch: H02819 offline, one ranking request, chrome outside the banking vi
   assert.deepEqual(errors, []);
   const phone = await page.textContent('#phone');
   for (const s of ['Simulated demo', 'Main walkthrough', 'H02819', 'Replay', 'Reset', 'Why these five']) assert.ok(!phone.includes(s), s + ' must stay outside the banking view');
-  assert.match(await page.textContent('#card-name'), /^Standard card \u2022\u2022\d{4}$/, 'card tier with last four digits');
+  assert.match(await page.textContent('#card-name'), /^Standard Card \u2022\u2022\d{4}$/, 'card tier with last four digits');
+  const strip = await page.$eval('.card-summary', el => ({ h: el.getBoundingClientRect().height, t: el.textContent.replace(/\s+/g, ' ').trim() }));
+  assert.ok(strip.h <= 50, 'card and cashback on one line: ' + strip.h);
+  assert.match(strip.t, /^Standard Card ••\d{4} \$20\.00 earned, view cashback activity$/);
+  assert.equal(await page.$('text=View activity'), null, 'no separate View activity link');
   assert.equal(await page.textContent('#earned-amount'), '$20.00');
   assert.equal(await page.$('#earned-period'), null, 'no cashback period on the main screen');
   assert.ok(!phone.includes('Sep 1') && !phone.includes('Oct 14'));
@@ -61,16 +65,20 @@ test('launch: H02819 offline, one ranking request, chrome outside the banking vi
   assert.equal(await page.getAttribute('[data-view="all"]', 'aria-pressed'), 'true');
   assert.equal(await page.getAttribute('#search-btn', 'aria-label'), 'Search offers');
   const atlas = await page.$eval('[data-tile="F1108"]', el => ({ t: el.textContent, plus: el.querySelector('.plus').getAttribute('aria-label') }));
-  assert.match(atlas.t, /\$5 backAtlas Sport PlusSpend \$75 or more by Nov 264 of your last 8 retail purchases were \$75 or more\. Your next one here earns \$5 back\./);
+  assert.match(atlas.t, /\$5 backAtlas Sport PlusSpend \$75 or more by Nov 264 of your last 8 retail purchases were \$75\+\. The next one here earns \$5 back\./);
   assert.equal(atlas.plus, 'Activate Atlas Sport Plus');
   const all = await page.$$eval('#list .tile', els => els.map(e => e.innerText).join('\n'));
   assert.doesNotMatch(all, /\bF1\d{3}\b|\bM\d{3}\b|budget|slot|score|request|unseen/i);
   assert.equal((await page.$$('.tile .reason, .tile .t-reason')).length, 5);
+  const geo = await page.$$eval('#list .tile', els => els.map(t => { const r = t.getBoundingClientRect(), l = t.querySelector('.logo').getBoundingClientRect(), x = t.querySelector('.t-reason');
+    return [Math.round(r.width), Math.round(r.height), Math.round(l.left - r.left), Math.round(l.top - r.top), x.scrollHeight <= x.clientHeight + 1]; }));
+  assert.equal(new Set(geo.map(g => g.slice(0, 4).join())).size, 1, 'identical size and logo placement: ' + JSON.stringify(geo));
+  assert.ok(geo.every(g => g[4]), 'every insight fits in two lines');
   await shot(page, 'desktop-launch.png');
   await ctx.close();
 });
 
-test('main walkthrough via +: activate Atlas, Done, Activated, back to All -> Lumen Beauty leads', async () => {
+test('main walkthrough via +: activate Atlas, close, Activated, back to All -> Lumen Beauty leads', async () => {
   const { ctx, page } = await open();
   await viewAllByScrolling(page);
   assert.equal(await page.textContent('#c-viewed'), '5 of 5');
@@ -79,7 +87,12 @@ test('main walkthrough via +: activate Atlas, Done, Activated, back to All -> Lu
   await page.click('[data-tile="F1108"] .plus', { force: true }).catch(() => {});
   await sheetOpen(page);
   const sheet = await page.textContent('#sheet');
-  for (const s of ['Offer activated', 'Atlas Sport Plus', '$5 back', 'Pay with your Standard card', 'Expires on November 26, 2026', '$5 back on a purchase of $75 or more', 'Offer details', 'Disclaimer', 'Third-party disclosure']) assert.ok(sheet.includes(s), s);
+  for (const s of ['Added to card', 'Atlas Sport Plus', '$5 back', 'Expires on November 26, 2026', '$5 back on a purchase of $75 or more', 'Offer details', 'Disclaimer', 'Third-party disclosure']) assert.ok(sheet.includes(s), s);
+  assert.match(sheet, /Pay with Standard Card ••\d{4}/);
+  assert.ok(!sheet.includes('Offer activated'));
+  const head = await page.$eval('#sheet', el => { const n = el.querySelector('#sheet-title').getBoundingClientRect(), st = el.querySelector('#sheet-title-status').getBoundingClientRect(), lg = el.querySelector('.sh-head .logo').getBoundingClientRect(), rw = el.querySelector('.sh-reward'), b = el.getBoundingClientRect(), rr = rw.getBoundingClientRect();
+    return { below: st.top >= n.bottom - 1, logoAbove: lg.bottom <= n.top + 1, centered: Math.abs((rr.left + rr.right) / 2 - (b.left + b.right) / 2) < 2 && getComputedStyle(rw).textAlign === 'center' }; });
+  assert.deepEqual(head, { below: true, logoAbove: true, centered: true }, '"Added to card" under the merchant name; amount centered');
   assert.ok(sheet.includes('Go to website'), 'Go to website replaces Done');
   assert.equal(await page.$('#sheet [data-sheet-done]'), null, 'no Done button');
   await page.click('#sheet summary >> text=Offer details');
@@ -99,11 +112,14 @@ test('main walkthrough via +: activate Atlas, Done, Activated, back to All -> Lu
   await page.click('[data-view="activated"]');
   assert.deepEqual(await acts(page), ['F1187', 'F1108']);
   const jm = await page.$eval('[data-act="F1187"]', e => e.textContent);
-  assert.match(jm, /Junction Market[\s\S]*\$5 back on \$75[\s\S]*Expires today/);
+  assert.match(jm, /\$5 backJunction MarketSpend \$75 or more Expires today/);
+  assert.equal(await page.$('#list .list-note'), null, 'no "Soonest expiry first" note');
+  const sameLook = await page.$$eval('#list .tile', els => els.map(t => Math.round(t.getBoundingClientRect().height)));
+  assert.ok(sameLook.every(h => h === sameLook[0]), 'activated tiles use the same tile design');
   await page.click('[data-act="F1108"] .tile-main');
   await sheetOpen(page);
   assert.ok(!(await page.$('#sheet [data-activate]')), 'no repeat activation action');
-  assert.ok((await page.textContent('#sheet')).includes('Activated'));
+  assert.ok((await page.textContent('#sheet')).includes('Added to card'));
   await page.keyboard.press('Escape');
   await sheetClosed(page);
   assert.equal(await page.getAttribute('[data-view="activated"]', 'aria-pressed'), 'true', 'stays in Activated');
@@ -119,17 +135,17 @@ test('main walkthrough via +: activate Atlas, Done, Activated, back to All -> Lu
   await ctx.close();
 });
 
-test('main walkthrough via the tile and the direct "View activated offers" route', async () => {
+test('tapping anywhere on a tile activates it (once), then "View activated offers"', async () => {
   const { ctx, page } = await open();
   await page.click('#simulate-view');
   assert.equal(await page.textContent('#c-viewed'), '5 of 5');
-  await page.click('[data-tile="F1108"] .tile-main');
+  await page.click('[data-tile="F1108"] .t-name');
+  await page.click('[data-tile="F1108"] .t-reason').catch(() => {});   // a second tap while pending
   await sheetOpen(page);
-  const t = await page.textContent('#sheet');
-  for (const s of ['Atlas Sport Plus', '$5 back', 'Minimum purchase $75', 'Expires on November 26, 2026']) assert.ok(t.includes(s), s);
-  await page.click('#sheet [data-activate="F1108"]');
   await page.waitForSelector('#sheet-title-status');
-  assert.equal(await page.textContent('#sheet-title-status'), 'Offer activated');
+  assert.equal(await page.textContent('#sheet-title-status'), 'Added to card');
+  assert.equal((await stats(page)).activate, 1, 'double tap activates once');
+  assert.equal((await stats(page)).rank, 1);
   await page.click('[data-goto-activated]');
   await sheetClosed(page);
   assert.equal(await page.getAttribute('[data-view="activated"]', 'aria-pressed'), 'true');
@@ -151,7 +167,7 @@ test('every dismissal path makes zero calls and keeps the list: X, backdrop, Esc
     swipe: async () => { const b = await page.locator('#sheet-handle').boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + 10); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2, b.y + 200, { steps: 6 }); await page.mouse.up(); }
   };
   for (const [name, fn] of Object.entries(ways)) {
-    await page.click('[data-tile="F1016"] .tile-main');
+    await page.click('#card-btn');
     await sheetOpen(page);
     if (name === 'backdrop') { const box = await page.locator('#phone').boundingBox(); await page.mouse.click(box.x + 200, box.y + 60); }
     else await fn();
@@ -167,7 +183,7 @@ test('card selector and cashback activity preserve the list', async () => {
   await page.click('#card-btn');
   await sheetOpen(page);
   assert.equal(await page.locator('#sheet .choice').count(), 1);
-  assert.match(await page.textContent('#sheet .choice'), /Standard card/);
+  assert.match(await page.textContent('#sheet .choice'), /Standard Card ••\d{4}/);
   await page.click('#sheet .choice');
   await sheetClosed(page);
   await page.click('#activity-btn');
@@ -203,30 +219,24 @@ test('search and category pills filter the saved inventory locally; clearing res
   await ctx.close();
 });
 
-test('website preview: online offers before activation; every activated offer after; Back keeps the sheet', async () => {
+test('website preview after activation, for any merchant; Back keeps the sheet; zero calls', async () => {
   const { ctx, page } = await open();
-  await page.click('[data-tile="F1134"] .tile-main');
-  await sheetOpen(page);
-  await page.click('#sheet [data-website]');
-  await page.waitForSelector('#site-layer:not([hidden])');
-  assert.match(await page.textContent('#site-layer'), /CartCloud Plus[\s\S]*Offer available[\s\S]*\$15 back on a purchase of \$100 or more[\s\S]*no external site is opened/);
-  await page.click('[data-site-back]');
-  assert.ok(await page.isVisible('#sheet'), 'offer sheet stays intact behind the preview');
-  await page.keyboard.press('Escape');
-  await sheetClosed(page);
-  await page.click('[data-tile="F1108"] .tile-main');
-  await sheetOpen(page);
-  assert.equal(await page.$('#sheet [data-website]'), null, 'in-store offer: no website before activation');
-  await page.click('#sheet [data-activate="F1108"]');
-  await page.waitForSelector('#sheet-title-status');
-  const before = await stats(page);
-  await page.click('#sheet [data-website]');
-  await page.waitForSelector('#site-layer:not([hidden])');
-  assert.match(await page.textContent('#site-layer'), /Atlas Sport Plus[\s\S]*Your activated offer[\s\S]*\$5 back on a purchase of \$75 or more[\s\S]*Pay with your Standard card[\s\S]*Expires on November 26, 2026/);
-  await page.click('.site-body [data-site-back]');
-  assert.ok(await page.isVisible('#sheet-title-status'));
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.website), 'F1108', 'focus returns to Go to website');
-  assert.deepEqual(await stats(page), before, 'preview makes no calls');
+  for (const [id, re] of [['F1134', /CartCloud Plus[\s\S]*Your activated offer[\s\S]*\$15 back on a purchase of \$100 or more/],
+                          ['F1108', /Atlas Sport Plus[\s\S]*Your activated offer[\s\S]*\$5 back on a purchase of \$75 or more[\s\S]*Pay with Standard Card ••\d{4}[\s\S]*Expires on November 26, 2026/]]) {
+    await page.click('[data-tile="' + id + '"] .tile-main');
+    await page.waitForSelector('#sheet-title-status');
+    const before = await stats(page);
+    await page.click('#sheet [data-website]');
+    await page.waitForSelector('#site-layer:not([hidden])');
+    assert.match(await page.textContent('#site-layer'), re);
+    assert.match(await page.textContent('#site-layer'), /no external site is opened/);
+    await page.click('.site-body [data-site-back]');
+    assert.ok(await page.isVisible('#sheet-title-status'), 'offer sheet stays intact behind the preview');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.website), id, 'focus returns to Go to website');
+    assert.deepEqual(await stats(page), before, 'preview makes no calls');
+    await page.keyboard.press('Escape');
+    await sheetClosed(page);
+  }
   await ctx.close();
 });
 
@@ -405,11 +415,31 @@ test('mobile 390 px: banking view first, reviewer drawer, pills scroll, one tile
   await page.waitForFunction(() => window.__offers.ui().cid === 'H02122' && window.__offers.ui().req);
   await page.locator('[data-view="activated"]').tap();
   const row = await page.$eval('[data-act="F1096"]', e => e.textContent);
-  assert.match(row, /10% backUrban Outfit House10% back on \$20 · Expires Nov 3/);
+  assert.match(row, /10% backUrban Outfit HouseSpend \$20 or more by Nov 3/);
   await page.locator('[data-act="F1096"] .tile-main').tap();
   await sheetOpen(page);
   assert.match(await page.textContent('#sheet'), /10% back on a purchase of \$20 or more[\s\S]*|Expires on November 3, 2026/);
   assert.match(await page.textContent('#sheet'), /Expires on November 3, 2026/);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
   await ctx.close();
+});
+
+test('every distinct customer one-liner (all 4,000 cardholders) fits in two lines, from desktop down to a 360 px phone', async () => {
+  for (const viewport of [{ width: 1360, height: 900 }, { width: 360, height: 740 }]) {
+    const { ctx, page } = await open({ viewport });
+    const r = await page.evaluate(() => {
+      const e = window.__offers.engine, sim = e.newSimulation(), set = new Set();
+      for (const c of e.cardholders) for (const o of e.rank(sim, c).offers) set.add(o.pitch);
+      const el = document.querySelector('#list .t-reason'), probe = el.cloneNode();
+      probe.style.cssText = 'display:block;height:auto;-webkit-line-clamp:none;position:absolute;visibility:hidden;padding:0;border:0;margin:0;width:' + el.getBoundingClientRect().width + 'px';
+      el.parentNode.appendChild(probe);
+      const lh = parseFloat(getComputedStyle(el).lineHeight), over = [];
+      for (const t of set) { probe.textContent = t; if (probe.getBoundingClientRect().height > 2 * lh + 0.5) over.push(t); }
+      probe.remove();
+      return { n: set.size, over: over.slice(0, 3), count: over.length };
+    });
+    assert.ok(r.n > 1000, 'distinct lines: ' + r.n);
+    assert.equal(r.count, 0, viewport.width + 'px: ' + JSON.stringify(r.over));
+    await ctx.close();
+  }
 });

@@ -43,12 +43,13 @@ def pitch(cid, o):
     if s <= 0 or not am: return reason(o, Decimal(0))
     noun, m, pay = NOUN.get(o['category'], o['category'].lower()), Decimal(o['min_spend']), reward(o)
     n = len(am); q = sum(1 for a in am if a >= m) if m > 0 else n
+    nxt, mp = f"The next one here earns {pay}.", usd(m, False) + '+'
     if n == 1:
-        return f"Your last {noun} purchase was {usd(s, True)}. " + (f"The next one like it here earns {pay}." if q else f"Spend {usd(m, False)} here and get {pay}.")
-    if m == 0: return f"You made {n} {noun} purchases in the last 30 days. Your next one here earns {pay}."
-    if q == n: return f"Your last {n} {noun} purchases were {'both' if n == 2 else 'all'} {usd(m, False)} or more. The next one here earns {pay}."
-    if q: return f"{q} of your last {n} {noun} purchases {'was' if q == 1 else 'were'} {usd(m, False)} or more. Your next one here earns {pay}."
-    return f"You spent {usd(s, True)} on {PH.get(o['category'], o['category'].lower())} in the last 30 days. Spend {usd(m, False)} here and get {pay}."
+        return f"Your last {noun} purchase was {usd(s, True)}. " + (nxt if q else f"Spend {usd(m, False)} here for {pay}.")
+    if m == 0: return f"You made {n} {noun} purchases in the last 30 days. {nxt}"
+    if q == n: return f"Your last {n} {noun} purchases were {'both' if n == 2 else 'all'} {mp}. {nxt}"
+    if q: return f"{q} of your last {n} {noun} purchases {'was' if q == 1 else 'were'} {mp}. {nxt}"
+    return f"You spent {usd(s, True)} on {PH.get(o['category'], o['category'].lower())} in the last 30 days. Spend {usd(m, False)} here for {pay}."
 def rank(cid, generic=False, seen=(), act=()):
     e = ev.get(cid, {}); g = ([], [])
     for o in live:

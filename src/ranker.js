@@ -118,16 +118,13 @@
     if (!(spendCents > 0) || !(count > 0)) return reason(o, 0);
     var noun = NOUN[o.category] || String(o.category).toLowerCase();
     var min = o.minSpendCents, q = min > 0 ? qualifying : count;
-    var payoff = rewardText(o);
-    var minText = money(min) + ' or more';
-    if (count === 1) {
-      return 'Your last ' + noun + ' purchase was ' + money(spendCents, true) + '. ' +
-        (q > 0 ? 'The next one like it here earns ' + payoff + '.' : 'Spend ' + money(min) + ' here and get ' + payoff + '.');
-    }
-    if (min === 0) return 'You made ' + count + ' ' + noun + ' purchases in the last 30 days. Your next one here earns ' + payoff + '.';
-    if (q === count) return 'Your last ' + count + ' ' + noun + ' purchases were ' + (count === 2 ? 'both ' : 'all ') + minText + '. The next one here earns ' + payoff + '.';
-    if (q > 0) return q + ' of your last ' + count + ' ' + noun + ' purchases ' + (q === 1 ? 'was ' : 'were ') + minText + '. Your next one here earns ' + payoff + '.';
-    return 'You spent ' + money(spendCents, true) + ' on ' + categoryPhrase(o.category) + ' in the last 30 days. Spend ' + money(min) + ' here and get ' + payoff + '.';
+    var payoff = rewardText(o), next = 'The next one here earns ' + payoff + '.';
+    var minPlus = money(min) + '+';
+    if (count === 1) return 'Your last ' + noun + ' purchase was ' + money(spendCents, true) + '. ' + (q > 0 ? next : 'Spend ' + money(min) + ' here for ' + payoff + '.');
+    if (min === 0) return 'You made ' + count + ' ' + noun + ' purchases in the last 30 days. ' + next;
+    if (q === count) return 'Your last ' + count + ' ' + noun + ' purchases were ' + (count === 2 ? 'both ' : 'all ') + minPlus + '. ' + next;
+    if (q > 0) return q + ' of your last ' + count + ' ' + noun + ' purchases ' + (q === 1 ? 'was ' : 'were ') + minPlus + '. ' + next;
+    return 'You spent ' + money(spendCents, true) + ' on ' + categoryPhrase(o.category) + ' in the last 30 days. Spend ' + money(min) + ' here for ' + payoff + '.';
   }
 
   function cardLabel(tier) { return (tier || 'Standard') + ' card'; }

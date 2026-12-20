@@ -23,9 +23,11 @@ for e in rows('offer_events.csv'):
         commit[e['offer_id']] += 1
     ev[e['cardholder_id']][e['offer_id']] = e
 spend = defaultdict(lambda: defaultdict(Decimal)); tot = defaultdict(Decimal)
+amounts = defaultdict(lambda: defaultdict(list))      # 30-day purchase amounts, for the customer one-liner
 for t in rows('transactions.csv'):
     if LB0 <= t['date'] <= LB1:
         a = Decimal(t['amount']); spend[t['cardholder_id']][t['merchant_category']] += a; tot[t['merchant_category']] += a
+        if a > 0: amounts[t['cardholder_id']][t['merchant_category']].append(a)
 PH = {'grocery': 'groceries', 'online retail': 'online shopping', 'pharmacy': 'pharmacy purchases'}
 def usd(x, dec):
     x = Decimal(x).quantize(Decimal('0.01'))
@@ -35,6 +37,18 @@ def reason(o, s):
     if s > 0: return f"You spent {usd(s, True)} on {PH.get(o['category'], o['category'].lower())} in the last 30 days."
     m = Decimal(o['min_spend'])
     return f"Earn {reward(o)}" + (f" when you spend {usd(m, False)} or more" if m > 0 else ' on a purchase') + f" at {o['name']}."
+NOUN = {'grocery': 'grocery', 'online retail': 'online'}
+def pitch(cid, o):
+    s = spend[cid].get(o['category'], Decimal(0)); am = amounts[cid].get(o['category'], [])
+    if s <= 0 or not am: return reason(o, Decimal(0))
+    noun, m, pay = NOUN.get(o['category'], o['category'].lower()), Decimal(o['min_spend']), reward(o)
+    n = len(am); q = sum(1 for a in am if a >= m) if m > 0 else n
+    if n == 1:
+        return f"Your last {noun} purchase was {usd(s, True)}. " + (f"The next one like it here earns {pay}." if q else f"Spend {usd(m, False)} here and get {pay}.")
+    if m == 0: return f"You made {n} {noun} purchases in the last 30 days. Your next one here earns {pay}."
+    if q == n: return f"Your last {n} {noun} purchases were {'both' if n == 2 else 'all'} {usd(m, False)} or more. The next one here earns {pay}."
+    if q: return f"{q} of your last {n} {noun} purchases {'was' if q == 1 else 'were'} {usd(m, False)} or more. Your next one here earns {pay}."
+    return f"You spent {usd(s, True)} on {PH.get(o['category'], o['category'].lower())} in the last 30 days. Spend {usd(m, False)} here and get {pay}."
 def rank(cid, generic=False, seen=(), act=()):
     e = ev.get(cid, {}); g = ([], [])
     for o in live:
@@ -62,7 +76,7 @@ def rank(cid, generic=False, seen=(), act=()):
 res = {}
 for h in rows('cardholders.csv'):
     c = h['cardholder_id']; v = rank(c)
-    res[c] = {'v1': [[o['offer_id'], reason(o, spend[c].get(o['category'], Decimal(0))), reward(o), o['min_spend'], o['end_date']] for o in v],
+    res[c] = {'v1': [[o['offer_id'], reason(o, spend[c].get(o['category'], Decimal(0))), reward(o), o['min_spend'], o['end_date'], pitch(c, o)] for o in v],
               'generic': [o['offer_id'] for o in rank(c, True)]}
 first = [r[0] for r in res['H02819']['v1']]
 res['_H02819_next'] = [o['offer_id'] for o in rank('H02819', seen=set(first), act={'F1108'})]

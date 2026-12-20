@@ -89,6 +89,7 @@ test('all 4,000 IDs: matches the independent Python oracle; five distinct eligib
     const r = eng.rank(sim, cid);
     assert.deepEqual(r.offers.map(x => [x.offerId, x.reason, x.reward, x.expires]), oracle[cid].v1.map(x => [x[0], x[1], x[2], x[4]]), cid);
     assert.deepEqual(r.offers.map(x => x.minSpendCents), oracle[cid].v1.map(x => Math.round(Number(x[3]) * 100)));
+    assert.deepEqual(r.offers.map(x => x.pitch), oracle[cid].v1.map(x => x[5]), cid + ' customer one-liner');
     assert.deepEqual(ids(eng.rank(sim, cid, { mode: 'generic' })), oracle[cid].generic, cid + ' generic');
     assert.equal(new Set(r.offers.map(x => x.merchantId)).size, 5);
     assert.ok(r.offers.every(x => x.type === 'cashback_fixed' && eng.funding(sim, x.offerId).fundable));
@@ -114,6 +115,32 @@ test('offline evaluation: 75 vs 73 of 400 and the four selected examples', () =>
   assert.equal(e.H01899.travelSpend30Cents, 0);
   assert.equal(e.H01899.sixtyDay[0], 'F1163');
   assert.deepEqual(e.H01899.sixtyDayDisplaced.map(d => d.merchant), ['Junction Market']);
+});
+
+test('customer one-liner: H02819 lines and every branch, lookback-only', () => {
+  const r = eng.rank(eng.newSimulation(), 'H02819');
+  assert.deepEqual(r.offers.map(x => x.pitch), [
+    '4 of your last 8 retail purchases were $75 or more. Your next one here earns $5 back.',
+    'Your last travel purchase was $704.26. The next one like it here earns $100 back.',
+    '5 of your last 6 grocery purchases were $50 or more. Your next one here earns $25 back.',
+    'You spent $387.63 on dining in the last 30 days. Spend $75 here and get $15 back.',
+    'You spent $182.29 on online shopping in the last 30 days. Spend $100 here and get $15 back.'
+  ]);
+  const o = { merchant: 'Test Shop', category: 'grocery', type: 'cashback_fixed', value: 10, minSpendCents: 5000 };
+  assert.equal(R.pitch(o, 0, 0, 0), 'Earn $10 back when you spend $50 or more at Test Shop.', 'zero spend: terms only');
+  assert.equal(R.pitch(o, 4000, 1, 0), 'Your last grocery purchase was $40.00. Spend $50 here and get $10 back.');
+  assert.equal(R.pitch(o, 6000, 1, 1), 'Your last grocery purchase was $60.00. The next one like it here earns $10 back.');
+  assert.equal(R.pitch(o, 12000, 2, 2), 'Your last 2 grocery purchases were both $50 or more. The next one here earns $10 back.');
+  assert.equal(R.pitch(o, 30000, 3, 3), 'Your last 3 grocery purchases were all $50 or more. The next one here earns $10 back.');
+  assert.equal(R.pitch(o, 9000, 3, 1), '1 of your last 3 grocery purchases was $50 or more. Your next one here earns $10 back.');
+  assert.equal(R.pitch(o, 9000, 3, 0), 'You spent $90.00 on groceries in the last 30 days. Spend $50 here and get $10 back.');
+  assert.equal(R.pitch(Object.assign({}, o, { minSpendCents: 0 }), 9000, 3, null), 'You made 3 grocery purchases in the last 30 days. Your next one here earns $10 back.');
+  assert.equal(R.pitch(Object.assign({}, o, { type: 'cashback_percent', category: 'online retail' }), 9000, 3, 2), '2 of your last 3 online purchases were $50 or more. Your next one here earns 10% back.');
+  // Missing counts fall back to the factual reason, never to a guess.
+  const bare = R.createEngine(Object.assign({}, snap, { count: undefined, qualify: undefined }));
+  assert.equal(bare.rank(bare.newSimulation(), 'H02819').offers[0].pitch, 'You spent $808.42 on retail in the last 30 days.');
+  // The pitch inputs are lookback-only: counts never exceed what the 30-day spend implies.
+  for (let i = 0; i < snap.cardholders.length; i++) snap.count[i].forEach((n, c) => assert.ok(n === 0 || snap.spend[i][c] > 0));
 });
 
 test('reason and money formatting', () => {

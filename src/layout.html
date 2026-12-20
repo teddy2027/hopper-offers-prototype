@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
 <meta name="referrer" content="no-referrer">
-<title>Hopper Offers · simulated demo</title>
+<title>Card Offers · simulated demo</title>
 <style>/*__STYLES__*/</style>
 </head>
 <body>
 <header class="presenter">
-  <p class="presenter-title"><span class="pt-name">Hopper Offers prototype</span> <span class="badge">Simulated demo</span></p>
-  <p class="replay">Replay <time id="replay-date"></time> · start of day</p>
+  <p class="presenter-title"><span class="pt-name">Card Offers prototype</span> <span class="badge">Simulated demo</span></p>
+  <p class="replay">Replay <time id="replay-date"></time><span class="sod"> · start of day</span></p>
   <button type="button" class="drawer-toggle" id="drawer-toggle" aria-expanded="false" aria-controls="reviewer">Reviewer tools</button>
 </header>
 
@@ -19,7 +19,6 @@
   <section class="device" aria-label="Customer banking view">
     <div class="phone" id="phone">
       <div class="screen" id="screen">
-        <div class="appbar"><span class="wordmark" aria-hidden="true">hopper</span><span class="sr-only">Hopper</span></div>
         <div class="offers-head">
           <h1 id="offers-title">Offers</h1>
           <button type="button" class="icon-btn" id="search-btn" aria-label="Search offers" aria-expanded="false" aria-controls="search-row"></button>
@@ -38,9 +37,8 @@
           </div>
           <div class="earned-row">
             <p class="earned"><span class="earned-amount" id="earned-amount"></span> <span class="earned-label">cashback earned</span></p>
-            <button type="button" class="text-btn" id="activity-btn">View activity</button>
+            <button type="button" class="text-btn activity-link" id="activity-btn">View activity</button>
           </div>
-          <p class="period" id="earned-period"></p>
         </section>
         <div class="pills-wrap">
           <div class="pills" id="pills" role="group" aria-label="Filter offers"></div>

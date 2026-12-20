@@ -41,6 +41,12 @@ def cents(s):
 def day(s):
     return -1 if not s else (date.fromisoformat(s) - EPOCH).days
 
+def trim(q):
+    q = list(q)
+    while q and q[-1] == 0:
+        q.pop()
+    return q
+
 def main():
     d = locate()
     lb_from = (REPLAY - timedelta(days=LOOKBACK_DAYS)).isoformat()   # 2026-09-15
@@ -71,6 +77,10 @@ def main():
     cidx = {c: i for i, c in enumerate(cats)}
     spend30 = [[0] * len(cats) for _ in holders]
     spend60 = [[0] * len(cats) for _ in holders]
+    count30 = [[0] * len(cats) for _ in holders]
+    # Purchase counts at or above each distinct offer minimum, per category (for the customer-facing one-liner).
+    thr = {c: sorted({o['minSpendCents'] for o in offers if o['category'] == c and o['minSpendCents'] > 0}) for c in cats}
+    qual30 = [[[0] * len(thr[c]) for c in cats] for _ in holders]
     cohort = set(holders) - set(events)          # no recorded impressions in the full event file
     later, prior = {}, {}
     n_tx = 0
@@ -80,6 +90,12 @@ def main():
         i, c, a = hidx[cid], cidx[t['merchant_category']], cents(t['amount'])
         if lb_from <= dt <= lb_to:
             spend30[i][c] += a
+            if a > 0:
+                count30[i][c] += 1
+                q = qual30[i][c]
+                for k, m in enumerate(thr[t['merchant_category']]):
+                    if a >= m:
+                        q[k] += 1
         if lb60_from <= dt <= lb_to:
             spend60[i][c] += a
         if dt >= REPLAY.isoformat() and dt <= EVAL_END and (cid in cohort or cid in EXAMPLES):
@@ -89,7 +105,7 @@ def main():
     os.makedirs(os.path.join(ROOT, 'build'), exist_ok=True)
     snap = {'replayDate': REPLAY.isoformat(), 'epoch': EPOCH.isoformat(), 'lookback': [lb_from, lb_to],
             'cashbackFrom': '2026-09-01', 'categories': cats, 'cardholders': holders, 'tiers': tiers,
-            'offers': offers, 'events': events, 'spend': spend30, 'dataComplete': True}
+            'offers': offers, 'events': events, 'spend': spend30, 'count': count30, 'qualify': {'thresholds': [thr[c] for c in cats], 'counts': [[trim(q) for q in row] for row in qual30]}, 'dataComplete': True}
     with open(os.path.join(ROOT, 'build', 'snapshot.json'), 'w') as fh:
         json.dump(snap, fh, separators=(',', ':'))
     with open(os.path.join(ROOT, 'build', 'eval_inputs.json'), 'w') as fh:

@@ -1,6 +1,6 @@
-# Hopper Offers — V2 offline prototype (30-day lookback, replay Oct 15, 2026)
+# Card Offers — offline prototype (30-day lookback, replay Oct 15, 2026)
 
-**Runnable file:** `dist/hopper-offers.html`. It is a single self-contained HTML file. Double-click it to run. It uses no network: the CSP sets `default-src 'none'` and `connect-src 'none'`. Every "API call" is a local simulation with visible counters.
+**Runnable file:** `dist/card-offers.html`. It is a single self-contained HTML file. Double-click it to run. It uses no network: the CSP sets `default-src 'none'` and `connect-src 'none'`. Every "API call" is a local simulation with visible counters.
 
 ## Rebuild and test (one command)
 
@@ -13,8 +13,21 @@
 | Prepare | `python3 prepare.py input` | `build/snapshot.json` (lookback Sep 15 – Oct 14 only) and `build/eval_inputs.json` (Oct 15 – Nov 13 purchases, used only for evaluation) |
 | Oracle | `python3 -I tests/oracle.py input build/oracle.json` | Independent Python re-implementation built from the raw CSVs |
 | Evaluate | `node evaluate.js` | `build/results.json` (75/400 vs 73/400) |
-| Build | `python3 build.py` | `dist/hopper-offers.html` |
+| Build | `python3 build.py` | `dist/card-offers.html` |
 | Tests | `node --test tests/engine.test.js` and `node --test tests/ui.test.js` | 17 engine and 14 browser tests. UI tests need Node 18+ and the `playwright` package with Chromium |
+
+## Design notes
+
+- **Unbranded:** written as the issuing bank's own app. There is no third-party branding; "Offers" is the page title.
+- **Premium visual system:** ivory canvas, ink text, champagne-gold accents, and a dark card panel showing the card and cashback earned. Display type is Cormorant Garamond and body text is Inter, both embedded under the Open Font License (`src/fonts/`). Merchant marks are original serif monograms keyed by merchant_id.
+- **Above the fold:** three full offer tiles show on a 390 × 844 phone and in the desktop frame. This is checked by a test.
+- **Customer one-liner:** shown on the tile and in the offer sheet. It turns the customer's own last-30-day habit into this offer's payoff, using only lookback data:
+  - "4 of your last 8 retail purchases were $75 or more. Your next one here earns $5 back."
+  - "Your last travel purchase was $704.26. The next one like it here earns $100 back."
+  - "You spent $387.63 on dining in the last 30 days. Spend $75 here and get $15 back."
+
+  With no spend in the category, it states the terms only. The brief's factual line ("You spent $808.42 on retail in the last 30 days.") is still computed and shown in the reviewer's "Why these five?" table. An independent Python oracle reproduces all 20,000 one-liners.
+- **After activation:** the sheet's primary action is **Go to website**, which opens an offline merchant-page preview with the activated terms and a Back button. **View activated offers** remains. Dismiss with X, swipe, backdrop, Escape or device Back; none of these make a call.
 
 ## Layout
 
@@ -30,7 +43,7 @@
 |---|---|---|
 | Launch | 1 | 0 |
 | Activate (+ or Activate offer) | 0 | 1 |
-| Close any sheet: Done, X, swipe, backdrop, Escape, device Back | 0 | 0 |
+| Close any sheet: X, swipe, backdrop, Escape, device Back; open or leave the website preview | 0 | 0 |
 | Search, or a category pill within discovery | 0 (filters the saved snapshot) | 0 |
 | Enter Activated | 0 (local state) | 0 |
 | Leave Activated | exactly 1 | 0 |
@@ -40,10 +53,10 @@
 
 **0:00–1:30 · Main walkthrough · H02819 (90 s)**
 1. (10 s) "This is a simulated replay at the start of Oct 15, 2026. It's an offline banking view, and nothing calls a bank. The counters on the right show one ranking request."
-2. (15 s) Point at Atlas Sport Plus: "$5 back. Spend $75 or more by Nov 26. *You spent $808.42 on retail in the last 30 days.*" Then: "Every reason line is a real 30-day number."
+2. (15 s) Point at Atlas Sport Plus: "$5 back, spend $75 or more by Nov 26. *4 of your last 8 retail purchases were $75 or more. Your next one here earns $5 back.*" Then: "Every line is the customer's own 30-day data; the ranking itself uses the $808.42 of retail spend."
 3. (15 s) Open **Why these five?**: "75 unseen offers, 2 previously viewed. We show unseen first. Order follows 30-day category spend: retail, travel, groceries, dining, online retail. Reward size doesn't affect rank. Home improvement has $422.96 of spend but no eligible offer, so it's skipped." Click a row to highlight its tile.
 4. (20 s) Tap **+** on Atlas. The sheet reads "Offer activated" with "Pay with your Standard card", "Expires on November 26, 2026" and "$5 back on a purchase of $75 or more". Point at the funding box: $2,000 − 6×$5 = $1,970 (394 slots) → $1,965 (393 slots). Note one activation request and zero ranking requests.
-5. (10 s) **Done**. The same five stay in the same order, with a green check on Atlas, Activated (2), and $20.00 earned unchanged.
+5. (10 s) Tap **Go to website** to show the hand-off to the merchant (offline preview), then **Back** and close with **X**. The same five stay in the same order, with a green check on Atlas, Activated (2), and $20.00 earned unchanged.
 6. (10 s) Tap **Activated (2)**. Junction Market is first with "Expires today", then Atlas. Zero requests.
 7. (10 s) Tap **All**. That's exactly one new ranking request. Lumen Beauty, Coastline Hotels, Valley Express, Diner Express and Clickwise Place now lead, because viewed offers drop behind unseen ones.
 
@@ -62,5 +75,4 @@
 Optional: More examples → H00763 · Travel ($0.00 earned, 0 activated; RailNorth House moves from generic #2 to V1 #1).
 
 ## Live copy
-- V2 (this build): https://teddy2027.github.io/hopper-offers-prototype/
-- Earlier V1 (August lookback): https://teddy2027.github.io/hopper-offers-prototype/v1/
+https://teddy2027.github.io/hopper-offers-prototype/ (the repository name is unchanged; the page itself carries no third-party branding)

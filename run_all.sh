@@ -11,4 +11,4 @@ node evaluate.js
 python3 build.py
 node --test tests/engine.test.js
 node --test tests/ui.test.js
-echo "Open: $(pwd)/dist/hopper-offers.html"
+echo "Open: $(pwd)/dist/card-offers.html"

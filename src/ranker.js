@@ -1,13 +1,13 @@
 /*
- * Hopper Offers V1 engine (30-day lookback).
+ * Card Offers V1 engine (30-day lookback).
  * The single source of truth for replay, eligibility, status, funding, affinity,
  * exposure, diversity, reasons, cashback history and simulated activations.
  * Pure and deterministic: no wall clock, randomness, storage or network.
- * Node: module.exports. Browser: window.HopperRanker.
+ * Node: module.exports. Browser: window.OffersRanker.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.HopperRanker = factory();
+  else root.OffersRanker = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
@@ -110,6 +110,26 @@
     return 'Earn ' + rewardText(o) + terms + ' at ' + o.merchant + '.';
   }
 
+  /** Customer-facing one-liner: the customer's own recent habit, then the concrete payoff of this offer.
+   *  Inputs are lookback-only: 30-day spend, purchase count, and how many of those purchases met this offer's minimum.
+   *  With no spend in the category it describes the terms only, without implying a preference. */
+  var NOUN = { 'grocery': 'grocery', 'online retail': 'online' };
+  function pitch(o, spendCents, count, qualifying) {
+    if (!(spendCents > 0) || !(count > 0)) return reason(o, 0);
+    var noun = NOUN[o.category] || String(o.category).toLowerCase();
+    var min = o.minSpendCents, q = min > 0 ? qualifying : count;
+    var payoff = rewardText(o);
+    var minText = money(min) + ' or more';
+    if (count === 1) {
+      return 'Your last ' + noun + ' purchase was ' + money(spendCents, true) + '. ' +
+        (q > 0 ? 'The next one like it here earns ' + payoff + '.' : 'Spend ' + money(min) + ' here and get ' + payoff + '.');
+    }
+    if (min === 0) return 'You made ' + count + ' ' + noun + ' purchases in the last 30 days. Your next one here earns ' + payoff + '.';
+    if (q === count) return 'Your last ' + count + ' ' + noun + ' purchases were ' + (count === 2 ? 'both ' : 'all ') + minText + '. The next one here earns ' + payoff + '.';
+    if (q > 0) return q + ' of your last ' + count + ' ' + noun + ' purchases ' + (q === 1 ? 'was ' : 'were ') + minText + '. Your next one here earns ' + payoff + '.';
+    return 'You spent ' + money(spendCents, true) + ' on ' + categoryPhrase(o.category) + ' in the last 30 days. Spend ' + money(min) + ' here and get ' + payoff + '.';
+  }
+
   function cardLabel(tier) { return (tier || 'Standard') + ' card'; }
 
   // ---------- Engine ----------
@@ -161,6 +181,22 @@
     function spendOf(cid, category) {
       var row = snap.spend[holderIndex[cid]];
       return (row && row[catIndex[category]]) || 0;
+    }
+    function countOf(cid, category) {
+      var row = snap.count && snap.count[holderIndex[cid]];
+      return row ? (row[catIndex[category]] || 0) : null;
+    }
+    function qualifyingOf(cid, o) {
+      var Q = snap.qualify; if (!Q || o.minSpendCents <= 0) return null;
+      var ci = catIndex[o.category], k = Q.thresholds[ci] ? Q.thresholds[ci].indexOf(o.minSpendCents) : -1;
+      if (k < 0) return null;
+      var row = Q.counts[holderIndex[cid]];
+      return (row && row[ci] && row[ci][k]) || 0;
+    }
+    function pitchFor(cid, o) {
+      var sp = spendOf(cid, o.category), n = countOf(cid, o.category), q = qualifyingOf(cid, o);
+      if (n == null || (o.minSpendCents > 0 && q == null)) return reason(o, sp);
+      return pitch(o, sp, n, q);
     }
     function requireHolder(cid) { if (!(cid in holderIndex)) throw new Error('Unknown cardholder: ' + cid); }
 
@@ -230,7 +266,7 @@
       return {
         rank: i + 1, offerId: o.id, merchantId: o.merchantId, merchant: o.merchant, category: o.category,
         type: o.type, value: o.value, reward: rewardText(o), minSpendCents: o.minSpendCents, expires: o.end,
-        daysLeft: o.endDay - replay, reason: reason(o, spend), categorySpendCents: spend,
+        daysLeft: o.endDay - replay, reason: reason(o, spend), pitch: pitchFor(cid, o), categorySpendCents: spend,
         group: p.group, pass: p.pass, offer: o
       };
     }
@@ -372,7 +408,7 @@
       normalizeId: normalizeId, newSimulation: newSimulation, rank: rank, select: select, explain: explain,
       activate: activate, logImpression: logImpression, openActivations: openActivations,
       cashback: cashback, card: card, funding: funding, offer: function (id) { return byId[id]; },
-      spendOf: spendOf, status: status, liveOffers: function () { return live.slice(); },
+      spendOf: spendOf, countOf: countOf, pitchFor: pitchFor, status: status, liveOffers: function () { return live.slice(); },
       genericCategoryOrder: function () {
         return snap.categories.map(function (c, i) { return { category: c, cents: genericSpend[i] }; })
           .sort(function (a, b) { return b.cents - a.cents; });
@@ -381,7 +417,7 @@
   }
 
   return {
-    createEngine: createEngine, reason: reason, money: money, rewardText: rewardText, categoryPhrase: categoryPhrase,
+    createEngine: createEngine, reason: reason, pitch: pitch, money: money, rewardText: rewardText, categoryPhrase: categoryPhrase,
     cardLabel: cardLabel, sha256Hex: sha256Hex, dayNumber: dayNumber, MAX_OFFERS: MAX_OFFERS, FLAG_DAYS: FLAG_DAYS
   };
 });

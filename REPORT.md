@@ -1,8 +1,9 @@
-# Verification report — V2
+# Verification report
 
 ## Passed (automated, `./run_all.sh`)
 - **Pipeline:** 4,000 cardholders, 200 offers, 39,621 events and 571,800 transactions prepared. Lookback is 2026-09-15..2026-10-14 and the cohort is 400.
-- **Engine (17/17).**
+- **Engine (18/18).**
+  - All 20,000 customer one-liners match the independent Python oracle, and every wording branch is tested.
   - All 25 workbook positions plus the "H02819 next" list.
   - The engine matches the independent Python oracle on all 4,000 IDs, with five distinct merchants each and stable repeats.
   - Catalog: 173 live offers, 90 percentage, 4 unfunded.
@@ -12,6 +13,8 @@
   - Zero-dollar redemption, missing data vs zero, idempotency, the last slot, strict-before dates and expiry boundaries.
   - A static check that no future data reaches the bundle.
 - **Browser (14/14, Chromium, file://, every non-file request aborted, 0 external requests, 0 console errors).**
+  - No third-party branding anywhere on the page or in its title; no cashback period on the main screen; three full tiles visible before scrolling (desktop and 390 px).
+  - Go to website after activation for every offer (and before activation for online offers), with focus returning on Back and zero calls.
   - Both activation paths and the direct "View activated offers" route.
   - All five dismissal paths with zero calls.
   - Refresh counts (1 → 2) with the refreshed IDs F1092 F1153 F1008 F1060 F1144.

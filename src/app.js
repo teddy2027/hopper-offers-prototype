@@ -1,9 +1,9 @@
-/* Hopper Offers demo UI. Every ranking, status, funding and reward decision comes from
- * HopperRanker (src/ranker.js) through the simulated local API below. */
+/* Card Offers demo UI. Every ranking, status, funding and reward decision comes from
+ * OffersRanker (src/ranker.js) through the simulated local API below. */
 (function () {
   'use strict';
 
-  var R = window.HopperRanker;
+  var R = window.OffersRanker;
   var snapshot = JSON.parse(document.getElementById('snapshot-data').textContent);
   var results = JSON.parse(document.getElementById('results-data').textContent);
   var engine = R.createEngine(snapshot);
@@ -81,29 +81,27 @@
     plus: '<svg viewBox="0 0 24 24" ' + SV + ' stroke-width="2.6"><path d="M12 5v14M5 12h14"/></svg>',
     check: '<svg viewBox="0 0 24 24" ' + SV + ' stroke-width="3"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     clock: '<svg viewBox="0 0 24 24" ' + SV + ' stroke-width="2.4" width="13" height="13"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+    arrow: '<svg viewBox="0 0 24 24" ' + SV + ' stroke-width="2" width="18" height="18"><path d="M7 17L17 7M9 7h8v8"/></svg>',
+    spark: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" width="14" height="14"><path fill="currentColor" d="M12 2.5l1.9 6.1 6.1 1.9-6.1 1.9L12 18.5l-1.9-6.1-6.1-1.9 6.1-1.9z"/></svg>',
     back: '<svg viewBox="0 0 24 24" ' + SV + ' stroke-width="2.4" width="20" height="20"><path d="M15 5l-7 7 7 7"/></svg>'
   };
-  var PALETTE = ['#1f4e79', '#6d2f86', '#0f6b5c', '#a8431b', '#2f3b8f', '#7b5300', '#9c1f48', '#2d6a1f', '#00607a', '#5b3b2a', '#3d4a5c', '#8a2f2f'];
+  var PALETTE = ['#1E2A3A', '#4A2433', '#24392E', '#5A4128', '#2E3350', '#3F2E4A', '#1D3F42', '#5C2F26', '#2B2B2E', '#3A4632'];
   var SUFFIX = /\s+(Express|Market|House|Place|Plus|One)$/;
   var logoCache = {};
+  // Original monogram marks keyed by merchant_id: jewel-tone tile, serif initials, hairline inset.
   function logo(o, size) {
     var key = o.merchantId + '|' + (size || '');
     if (logoCache[key]) return logoCache[key];
-    var h = R.sha256Hex('mark|' + o.merchantId);
-    var n = parseInt(h.slice(0, 8), 16);
+    var n = parseInt(R.sha256Hex('mark|' + o.merchantId).slice(0, 8), 16);
     var color = PALETTE[n % PALETTE.length];
-    var shape = (n >>> 5) % 3;
-    var m = SUFFIX.exec(o.merchant);
     var base = o.merchant.replace(SUFFIX, '').replace(/&/g, ' ');
     var words = base.split(/\s+/).filter(function (w) { return /[A-Za-z]/.test(w); });
     var mono = words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 1);
-    var bg = shape === 0 ? '<circle cx="22" cy="22" r="22" fill="' + color + '"/>'
-      : shape === 1 ? '<rect width="44" height="44" rx="11" fill="' + color + '"/>'
-        : '<path d="M22 0C38 0 44 6 44 22S38 44 22 44 0 38 0 22 6 0 22 0z" fill="' + color + '"/>';
-    var accent = m ? '<path d="M10 35h24" stroke="#fff" stroke-opacity=".55" stroke-width="2.5" stroke-linecap="round"/>' : '';
-    var svg = '<svg class="logo ' + (size || '') + '" viewBox="0 0 44 44" aria-hidden="true" focusable="false">' + bg + accent +
-      '<text x="22" y="' + (m ? 26.5 : 28.5) + '" text-anchor="middle" font-family="-apple-system,Segoe UI,Roboto,Arial,sans-serif" font-size="' + (mono.length > 1 ? 15 : 18) +
-      '" font-weight="800" fill="#fff" letter-spacing=".5">' + esc(mono.toUpperCase()) + '</text></svg>';
+    var svg = '<svg class="logo ' + (size || '') + '" viewBox="0 0 44 44" aria-hidden="true" focusable="false">' +
+      '<rect width="44" height="44" rx="12" fill="' + color + '"/>' +
+      '<rect x="3.5" y="3.5" width="37" height="37" rx="9" fill="none" stroke="#D8C39A" stroke-opacity=".45" stroke-width=".8"/>' +
+      '<text x="22" y="' + (mono.length > 1 ? 28.5 : 29.5) + '" text-anchor="middle" font-family="Display, Georgia, serif" font-size="' + (mono.length > 1 ? 18 : 21) +
+      '" font-weight="600" fill="#F6EFE2" letter-spacing=".4">' + esc(mono.toUpperCase()) + '</text></svg>';
     logoCache[key] = svg;
     return svg;
   }
@@ -154,13 +152,11 @@
     if (!ui.cid) {
       $('card-name').textContent = 'No card selected';
       $('earned-amount').textContent = '—';
-      $('earned-period').textContent = '';
       return;
     }
     var card = engine.card(ui.cid), cb = engine.cashback(ui.cid);
     $('card-name').textContent = card.label;
     $('earned-amount').textContent = cb.complete ? money(cb.earnedCents, true) : 'Unavailable';
-    $('earned-period').textContent = shortDate(cb.from) + ' – ' + shortDate(cb.to) + ', ' + parts(cb.to).y;
   }
 
   function renderPills() {
@@ -196,23 +192,27 @@
       action = '<button type="button" class="plus" data-activate="' + id + '" aria-label="Activate ' + esc(o.merchant) + '">' + ICON.plus + '</button>';
     }
     return '<li class="tile' + (na ? ' unavailable' : '') + '" data-tile="' + id + '" data-pos="' + pos + '">' +
-      '<button type="button" class="tile-main" data-open="' + id + '">' + logo(o) +
-        '<span class="t-name" id="nm-' + id + '">' + esc(o.merchant) + '</span>' +
-        '<span class="t-reward">' + esc(R.rewardText(o)) + '</span>' +
-        '<span class="t-terms">' + esc(minLine(o)) + '</span>' +
-        (d <= R.FLAG_DAYS ? '<span class="t-flag">' + ICON.clock + expiryFlag(d) + '</span>' : '') +
-        (na ? '<span class="t-unavail">This offer is no longer available.</span>' : '<span class="t-reason">' + esc(r.reason) + '</span>') +
+      '<button type="button" class="tile-main" data-open="' + id + '">' +
+        '<span class="t-top">' + logo(o) + '<span class="t-body">' +
+          '<span class="t-name" id="nm-' + id + '">' + esc(o.merchant) + '</span>' +
+          '<span class="t-reward">' + esc(R.rewardText(o)) + '</span>' +
+          '<span class="t-terms">' + esc(minLine(o)) + '</span>' +
+          (d <= R.FLAG_DAYS ? '<span class="t-flag">' + ICON.clock + expiryFlag(d) + '</span>' : '') +
+        '</span></span>' +
+        (na ? '<span class="t-unavail">This offer is no longer available.</span>' : '<span class="t-reason">' + ICON.spark + '<span>' + esc(r.pitch || r.reason) + '</span></span>') +
       '</button><div class="tile-action">' + action + '</div></li>';
   }
 
   function activatedHtml(a) {
     var o = a.offer;
     return '<li class="tile" data-act="' + o.id + '">' +
-      '<button type="button" class="tile-main" data-review="' + o.id + '">' + logo(o) +
-        '<span class="t-name" id="an-' + o.id + '">' + esc(o.merchant) + '</span>' +
-        '<span class="t-reward">' + esc(R.rewardText(o)) + '</span>' +
-        '<span class="t-terms">' + esc(shortTerms(o)) + '</span>' +
-        (a.endingSoon ? '<span class="t-flag">' + ICON.clock + expiryFlag(a.daysLeft) + '</span>' : '<span class="t-terms">Expires ' + shortDate(o.end) + '</span>') +
+      '<button type="button" class="tile-main" data-review="' + o.id + '">' +
+        '<span class="t-top">' + logo(o) + '<span class="t-body">' +
+          '<span class="t-name" id="an-' + o.id + '">' + esc(o.merchant) + '</span>' +
+          '<span class="t-reward">' + esc(R.rewardText(o)) + '</span>' +
+          '<span class="t-terms">' + esc(shortTerms(o)) + '</span>' +
+          (a.endingSoon ? '<span class="t-flag">' + ICON.clock + expiryFlag(a.daysLeft) + '</span>' : '<span class="t-terms">Expires ' + shortDate(o.end) + '</span>') +
+        '</span></span>' +
       '</button><div class="tile-action"><span class="check" role="img" aria-label="Activated">' + ICON.check + '</span></div></li>';
   }
 
@@ -236,7 +236,7 @@
       var acts = q ? all.filter(function (a) { return (a.merchant + ' ' + a.category + ' ' + catLabel(a.category)).toLowerCase().indexOf(q) >= 0; }) : all;
       if (!all.length) {
         list.innerHTML = '<div class="empty"><h2>No activated offers yet</h2><p>Tap + on an offer to activate it. Then pay with your card before the offer expires.</p>' +
-          '<button type="button" class="btn btn-coral" data-explore>Explore offers</button></div>';
+          '<button type="button" class="btn btn-primary" data-explore>Explore offers</button></div>';
       } else if (!acts.length) {
         list.innerHTML = '<div class="empty"><h2>No activated offers match</h2><p>Try another merchant or category.</p><button type="button" class="btn btn-ghost" data-clear-filters>Clear filters</button></div>';
       } else {
@@ -298,7 +298,7 @@
   function offerSheet(o, mode) {
     var card = engine.card(ui.cid).label;
     var act = isActivated(o.id);
-    var reasonRow = (ui.req && (ui.req.candidates.filter(function (c) { return c.offer.id === o.id; })[0])) ? R.reason(o, engine.spendOf(ui.cid, o.category)) : '';
+    var reasonRow = (ui.req && (ui.req.candidates.filter(function (c) { return c.offer.id === o.id; })[0])) ? engine.pitchFor(ui.cid, o) : '';
     if (act) {
       var just = mode === 'just';
       return '<div class="sh-status">' + '<span class="ok-dot">' + ICON.check + '</span><span id="sheet-title-status">' + (just ? 'Offer activated' : 'Activated') + '</span></div>' +
@@ -309,8 +309,8 @@
           '<li><span class="k">Expiration</span><span class="v">Expires on ' + longDate(o.end) + '</span></li>' +
           '<li><span class="k">Cashback terms</span><span class="v">' + esc(fullTerms(o)) + '</span></li>' +
         '</ul>' +
-        '<div class="sh-actions">' + websiteBtn(o) +
-          '<button type="button" class="btn btn-navy btn-block" data-sheet-done>Done</button>' +
+        '<div class="sh-actions">' +
+          '<button type="button" class="btn btn-primary btn-block" data-website="' + o.id + '">Go to website ' + ICON.arrow + '</button>' +
           (ui.view !== 'activated' ? '<button type="button" class="btn btn-ghost btn-block" data-goto-activated>View activated offers</button>' : '') +
         '</div>' + termsMore();
     }
@@ -319,10 +319,10 @@
       '<p class="sh-reward">' + esc(R.rewardText(o)) + '</p>' +
       '<p class="sh-terms">' + (o.minSpendCents > 0 ? 'Minimum purchase ' + money(o.minSpendCents) : 'No minimum purchase') + '</p>' +
       '<p class="sh-terms">Expires on ' + longDate(o.end) + '</p>' +
-      (reasonRow ? '<p class="sh-terms" style="margin-top:10px;color:var(--muted)">' + esc(reasonRow) + '</p>' : '') +
+      (reasonRow ? '<p class="sh-insight">' + ICON.spark + '<span>' + esc(reasonRow) + '</span></p>' : '') +
       (na ? '<p class="sh-msg" role="status">This offer is no longer available.</p>' : '') +
       '<div class="sh-actions">' +
-        (na ? '' : '<button type="button" class="btn btn-coral btn-block" data-activate="' + o.id + '"' + (pending ? ' disabled aria-busy="true"' : '') + '>' + (pending ? 'Activating…' : 'Activate offer') + '</button>') +
+        (na ? '' : '<button type="button" class="btn btn-primary btn-block" data-activate="' + o.id + '"' + (pending ? ' disabled aria-busy="true"' : '') + '>' + (pending ? 'Activating…' : 'Activate offer') + '</button>') +
         websiteBtn(o) +
       '</div>' + termsMore();
   }
@@ -363,7 +363,7 @@
     $('sheet-layer').hidden = false;
     $('sheet').style.transform = '';
     cover('sheet', true);
-    if (!ui.sheetHistory) { try { history.pushState({ hopperSheet: true }, ''); ui.sheetHistory = true; } catch (e) { ui.sheetHistory = false; } }
+    if (!ui.sheetHistory) { try { history.pushState({ offersSheet: true }, ''); ui.sheetHistory = true; } catch (e) { ui.sheetHistory = false; } }
     $('sheet').focus();
   }
   function updateSheet() {
@@ -391,12 +391,18 @@
   });
 
   function openSite(o) {
-    var layer = $('site-layer');
-    layer.innerHTML = '<div class="site-bar"><button type="button" class="btn btn-ghost" data-site-back>' + ICON.back + ' Back</button>' +
-      '<span class="site-addr">Merchant website preview · offline</span></div>' +
-      '<div class="site-body">' + logo(o, 'lg') + '<h2 id="site-title">' + esc(o.merchant) + '</h2>' +
-      '<p>This is a local preview for the offline demo. No external website is opened.</p>' +
-      '<p style="margin-top:8px">A connected version would open the merchant’s approved URL after online eligibility is verified.</p></div>';
+    var layer = $('site-layer'), card = engine.card(ui.cid).label, act = isActivated(o.id);
+    layer.innerHTML = '<div class="site-bar"><button type="button" class="btn btn-ghost site-back" data-site-back>' + ICON.back + ' Back</button>' +
+      '<span class="site-addr"><span class="lock" aria-hidden="true"></span>' + esc(o.merchant) + ' · website preview</span></div>' +
+      '<div class="site-body">' +
+        '<div class="site-hero">' + logo(o, 'xl') + '<h2 id="site-title">' + esc(o.merchant) + '</h2><p class="site-cat">' + esc(catLabel(o.category)) + '</p></div>' +
+        '<div class="site-offer"><p class="so-eyebrow">' + (act ? 'Your activated offer' : 'Offer available') + '</p>' +
+          '<p class="so-reward">' + esc(R.rewardText(o)) + '</p>' +
+          '<p class="so-terms">' + esc(fullTerms(o)) + '</p>' +
+          '<ul class="so-facts"><li>Pay with your ' + esc(card) + '</li><li>Expires on ' + longDate(o.end) + '</li></ul></div>' +
+        '<p class="site-note">In the live app this step opens ' + esc(o.merchant) + '’s website so the customer can shop and redeem. This demo is offline, so no external site is opened.</p>' +
+        '<button type="button" class="btn btn-primary btn-block" data-site-back>Back to offer</button>' +
+      '</div>';
     layer.hidden = false;
     cover('site', true);
     layer.querySelector('[data-site-back]').focus();
@@ -788,7 +794,7 @@
   }
 
   // ---------- boot ----------
-  $('replay-date').textContent = weekdayDate(engine.replayDate);
+  (function () { var w = weekdayDate(engine.replayDate), i = w.indexOf(', '); $('replay-date').innerHTML = '<span class="wd">' + esc(w.slice(0, i + 2)) + '</span>' + esc(w.slice(i + 2)); })();
   $('replay-date').setAttribute('datetime', engine.replayDate);
   $('search-btn').innerHTML = ICON.search;
   $('drawer-close').innerHTML = ICON.close;
@@ -797,7 +803,7 @@
   loadCustomer(MAIN, { silent: true });
 
   // Read-only hooks for the automated tests.
-  window.__hopper = {
+  window.__offers = {
     engine: engine, sim: function () { return sim; }, stats: function () { return stats; }, ui: function () { return ui; },
     setViewMs: function (ms) { VIEW_MS = ms; }
   };

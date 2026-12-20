@@ -91,7 +91,7 @@ test('main walkthrough via +: activate Atlas, close, Activated, back to All -> L
   assert.match(sheet, /Pay with Standard Card ••\d{4}/);
   assert.ok(!sheet.includes('Offer activated'));
   const head = await page.$eval('#sheet', el => { const n = el.querySelector('#sheet-title').getBoundingClientRect(), st = el.querySelector('#sheet-title-status').getBoundingClientRect(), lg = el.querySelector('.sh-head .logo').getBoundingClientRect(), rw = el.querySelector('.sh-reward'), b = el.getBoundingClientRect(), rr = rw.getBoundingClientRect();
-    return { below: st.top >= n.bottom - 1, logoLeft: lg.right <= n.left && Math.abs(n.left - st.left) < 1 && lg.left - b.left < 30, centered: Math.abs((rr.left + rr.right) / 2 - (b.left + b.right) / 2) < 2 && getComputedStyle(rw).textAlign === 'center' }; });
+    return { below: st.top >= n.bottom - 1, logoLeft: lg.right <= n.left && Math.abs(n.left - el.querySelector('.sh-status').getBoundingClientRect().left) < 1 && lg.left - b.left < 30, centered: Math.abs((rr.left + rr.right) / 2 - (b.left + b.right) / 2) < 2 && getComputedStyle(rw).textAlign === 'center' }; });
   assert.deepEqual(head, { below: true, logoLeft: true, centered: true }, 'left-aligned logo, name and "Added to card"; amount centered');
   assert.ok(sheet.includes('Go to website'), 'Go to website replaces Done');
   assert.equal(await page.$('#sheet [data-sheet-done]'), null, 'no Done button');

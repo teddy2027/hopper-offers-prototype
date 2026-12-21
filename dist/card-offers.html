@@ -64,8 +64,8 @@ button:disabled { cursor: default; }
   box-shadow: 0 0 0 1px #3a3833, 0 30px 60px -20px rgba(20, 18, 12, .45), 0 12px 24px -12px rgba(20, 18, 12, .3);
 }
 .screen { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 28px; scroll-padding-top: 12px; }
-.offers-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 2px 18px; }
-.offers-head h1 { font-family: var(--serif); font-weight: 600; font-size: 30px; line-height: 1; letter-spacing: -.005em; }
+.offers-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 6px 12px 0 18px; }
+.offers-head h1 { font-family: var(--serif); font-weight: 600; font-size: 26px; line-height: 1; letter-spacing: -.005em; }
 .icon-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--card); display: grid; place-items: center; color: var(--ink); }
 .icon-btn:hover { border-color: var(--ink); }
 .icon-btn svg, .sheet-close svg { width: 19px; height: 19px; }
@@ -81,31 +81,32 @@ button:disabled { cursor: default; }
 /* card + cashback: one slim navy line so more offers fit above the fold */
 .card-summary {
   display: flex; align-items: center; gap: 9px;
-  margin: 4px 16px 0; padding: 0 4px 0 12px; border-radius: 14px; color: #eef1f7;
+  height: 36px; margin: 10px 16px 0; padding: 0 4px 0 10px; border-radius: 10px; color: #eef1f7;
   background: linear-gradient(120deg, #1d3766 0%, #142a52 55%, #0f2244 100%);
   box-shadow: inset 0 0 0 1px rgba(216, 195, 154, .2), 0 8px 18px -12px rgba(15, 34, 68, .55);
 }
 .card-thumb { width: 28px; height: 19px; border-radius: 4px; flex: none; position: relative;
   background: linear-gradient(135deg, #e9d7b0 0%, #b8955c 45%, #7d6234 100%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
 .card-thumb::after { content: ""; position: absolute; left: 4px; top: 6px; width: 6px; height: 5px; border-radius: 1px; background: rgba(15, 34, 68, .55); }
-.card-select { border: 0; background: transparent; color: inherit; display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14px; min-height: 46px; padding: 0 2px; min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.card-select { border: 0; background: transparent; color: inherit; display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14px; min-height: 44px; margin: -4px 0; padding: 0 2px; min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chev { width: 7px; height: 7px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(45deg) translateY(-2px); opacity: .8; flex: none; }
 .earned { margin-left: auto; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .earned-amount { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: #fff; }
-.earned-link { border: 0; background: transparent; color: #e6d3ad; font-size: 14px; font-weight: 600; min-height: 46px; min-width: 44px; padding: 0 8px 0 2px;
+.earned-link { border: 0; background: transparent; color: #e6d3ad; font-size: 14px; font-weight: 600; min-height: 44px; min-width: 44px; margin: -4px 0; padding: 0 8px 0 2px;
   text-decoration: underline; text-decoration-color: rgba(230, 211, 173, .55); text-underline-offset: 3px; }
 .earned-link:hover { color: #fff; }
 .card-summary :focus-visible { outline-color: #e6d3ad; }
 
-.pills-wrap { margin-top: 2px; }
-.pills { display: flex; gap: 8px; overflow-x: auto; padding: 6px 16px 6px; scrollbar-width: none; scroll-padding: 0 16px; }
+.pills-wrap { margin-top: 7px; }
+.pills { display: flex; gap: 8px; overflow-x: auto; padding: 0 16px; scrollbar-width: none; scroll-padding: 0 16px; }
 .pills::-webkit-scrollbar { display: none; }
-.pill { flex: none; min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line-2); background: transparent; font-size: 13.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; letter-spacing: .01em; }
-.pill:hover { border-color: var(--ink); color: var(--ink); }
-.pill[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
+.pill { flex: none; min-height: 44px; padding: 0 14px; border-radius: 999px; border: solid transparent; border-width: 7px 0; background: transparent; background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--line-2); font-size: 13.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; letter-spacing: .01em; }
+.pill:hover { box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); }
+.pill[aria-pressed="true"] { background: var(--ink); background-clip: padding-box; box-shadow: none; color: #fff; font-weight: 600; }
 .pill[aria-pressed="true"]::before { content: "✓\00a0"; color: #d8c39a; }
 
-.list { padding: 2px 16px 0; }
+.list { padding: 5px 16px 0; }
 .list-note { font-size: 12.5px; color: var(--muted); padding: 0 4px 8px; }
 .tiles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .tile { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 1px 2px rgba(15, 34, 68, .05); }
@@ -331,7 +332,8 @@ button:disabled { cursor: default; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 @media (forced-colors: active) {
-  .plus::before, .check::before, .pill, .t-flag, .card-summary { border: 1px solid CanvasText; }
+  .plus::before, .check::before, .t-flag, .card-summary { border: 1px solid CanvasText; }
+  .pill { box-shadow: none; outline: 1px solid CanvasText; outline-offset: -8px; }
 }
 </style>
 </head>

@@ -344,10 +344,11 @@ test('How we judge V1: three sections, numbers, closing preserves state and logs
   await page.$eval('#screen', el => { el.scrollTop = 600; });
   await page.waitForTimeout(600);
   assert.equal(await page.evaluate(() => window.__offers.sim().impressions.length), imp, 'no impressions while the panel covers the cards');
-  await page.$eval('#screen', el => { el.scrollTop = 60; });
+  const kept = await page.$eval('#screen', el => { el.scrollTop = Math.min(60, el.scrollHeight - el.clientHeight - 1); return el.scrollTop; });
+  assert.ok(kept > 0);
   await page.keyboard.press('Escape');
   assert.ok(await page.isHidden('#judge'));
-  assert.equal(await page.$eval('#screen', el => el.scrollTop), 60);
+  assert.equal(await page.$eval('#screen', el => el.scrollTop), kept, 'scroll position preserved');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'judge-btn');
   assert.equal((await stats(page)).rank, 1);
   assert.deepEqual(await tiles(page), FIRST);
